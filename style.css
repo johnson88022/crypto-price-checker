@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap");
 
 :root {
     --popup-width: min(1200px, 100vw);
@@ -48,7 +47,7 @@ html {
 }
 
 body {
-    font-family: "DM Sans", system-ui, sans-serif;
+    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
     margin: 0 auto;
     width: 100%;
     max-width: 1200px;
@@ -1560,3 +1559,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
  .analysis-level strong { font-size:16px; }
 }
 @media(max-width:380px) { .analysis-levels { grid-template-columns:1fr; } }
+
+/* v3 UI cleanup: key numbers first, less noise, mobile-first */
+body { font-variant-numeric: tabular-nums; }
+.feature-tabs { position: sticky; top: 8px; z-index: 20; backdrop-filter: blur(10px); }
+.feature-tab.active { font-weight: 700; }
+.section-title { font-size: 17px; }
+.section-hint { margin-bottom: 10px; }
+.live-prices .price-table td { font-size: 15px; }
+.live-prices .price-table td:nth-child(2) { font-weight: 700; text-align: right; }
+.market-metric > strong { font-size: clamp(20px, 2.4vw, 26px); }
+.result-item strong { font-size: 18px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 650px) {
+  body { padding: 10px; }
+  .brand h1 { font-size: 15px; }
+  .pill-label { display: none; }
+  .fear-greed-pill { font-size: 13px; padding: 6px 10px; }
+  .feature-tab { min-height: 44px; font-size: 13px; }
+  .live-prices .price-table td { font-size: 14px; padding-top: 9px; padding-bottom: 9px; }
+  .market-table td, .market-table th { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

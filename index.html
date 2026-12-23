@@ -22,12 +22,12 @@
                 <img class="brand-icon-img" src="./icon.png" alt="" width="28" height="28">
                 <div>
                     <h1>Crypto Price Checker</h1>
-                    <p class="app-subtitle">加密貨幣市場工具</p>
+                    
                 </div>
             </div>
             <div class="header-actions">
                 <div class="fear-greed-pill" id="fear-greed-pill">
-                    <span class="pill-label">恐慌與貪婪指數</span>
+                    <span class="pill-label">恐慌貪婪</span>
                     <span id="fear-greed-index">—</span>
                 </div>
                 <button type="button" id="refresh-btn" class="refresh-btn" aria-label="重新整理價格" title="重新整理">
@@ -52,20 +52,19 @@
 
         <section class="card feature-panel alerts-panel" data-feature-panel="alerts" role="tabpanel" aria-label="異常警示">
             <div class="section-heading">
-                <div><h2 class="section-title">多空訊號警示</h2><p class="section-hint">後端定時監控高成交量現貨交易對；技術訊號需多項條件全部一致，並連續兩根已收盤 K 線確認。近 1 小時告警置於主畫面，較早紀錄移至歷史分頁。</p></div>
+                <div><h2 class="section-title">多空訊號警示</h2><p class="section-hint">多項條件一致＋連續兩根收盤 K 線確認才告警。</p></div>
                 <button type="button" id="alerts-refresh-btn" class="market-refresh-btn">更新警示</button>
             </div>
             <div class="alert-toolbar"><span id="alerts-status" class="market-status" role="status" aria-live="polite">載入歷史警示並連接監控服務…</span><button type="button" id="alerts-notify-btn" class="market-refresh-btn">啟用背景手機推播</button></div>
             <div class="alert-subtabs" role="tablist" aria-label="告警檢視"><button type="button" class="alert-subtab active" data-alert-view="recent" role="tab" aria-selected="true">近 1 小時告警</button><button type="button" class="alert-subtab" data-alert-view="history" role="tab" aria-selected="false">歷史告警</button><span id="alert-view-count" class="alert-view-count"></span></div>
-            <p class="alert-filter-note">僅在趨勢、動能、RSI、成交量與 K 線方向全部一致，且連續兩根已收盤 K 線確認後才發出技術告警。低於門檻不會為了填滿畫面而告警；規則仍需歷史回測驗證。</p>
             <div id="alerts-list" class="alerts-list"><div class="muted">載入歷史警示中；後端部署完成後會持續監控並推播。</div></div>
             <div class="alert-legend">
                 <strong>訊號速讀</strong>
                 <div class="alert-legend-grid">
-                    <span><b class="signal-long">做多</b> 趨勢、動能、RSI 與量能需有足夠一致性，並經兩根收盤 K 線確認</span>
-                    <span><b class="signal-short">做空</b> 空方條件需有足夠一致性，並經兩根收盤 K 線確認；不追逐單根急跌</span>
-                    <span><b>量能確認</b> 相對成交量至少 1.8 倍，且價格方向與動能需一致</span>
-                    <span><b>時間框架</b> 15 分鐘、1 小時、4 小時；日線定投均價另行追蹤</span>
+                    <span><b class="signal-long">做多</b> 多方條件一致</span>
+                    <span><b class="signal-short">做空</b> 空方條件一致</span>
+                    <span><b>量能</b> 相對成交量 ≥1.8×</span>
+                    <span><b>週期</b> 15m／1H／4H</span>
                 </div>
             </div>
             <details class="alert-glossary"><summary>指標白話備忘（點擊展開）</summary><ul>
@@ -76,7 +75,7 @@
                 <li><b>ATR(14)：</b>14 代表最近 14 根 K 線，取平均真實波動幅度；數值越大代表該幣在這個週期通常波動越大，不代表漲或跌。</li>
                 <li><b>定投均價跨零：</b>比較現價與按日／週／月固定投入所形成的歷史平均成本；差值負轉正代表現價由均價下方穿至上方，正轉負則相反。這是成本位置變化，不等同趨勢反轉。</li>
             </ul></details>
-            <p class="field-help">要在完全關閉 App 後仍持續監控，請依專案內 DEPLOY.md 部署常駐後端，並使用 HTTPS 網址啟用背景推播。只把前端檔案放在靜態主機時，仍只能在頁面執行期間掃描。</p>
+            <p class="field-help">關閉 App 後仍要監控，需依 DEPLOY.md 部署後端＋HTTPS 推播。</p>
         </section>
 
         <section class="feature-panel analysis-panel" data-feature-panel="analysis" role="tabpanel" aria-label="加密貨幣多空分析">
@@ -121,7 +120,7 @@
             <div class="section-heading market-heading">
                 <div>
                     <h2 class="section-title">市場總覽與強弱排行</h2>
-                    <p class="section-hint">用簡單數據觀察市場熱度，不代表價格一定會延續目前方向。</p>
+                    <p class="section-hint">24 小時市場熱度與強弱排行。</p>
                 </div>
                 <button type="button" id="market-refresh-btn" class="market-refresh-btn">更新排行</button>
             </div>
@@ -130,7 +129,7 @@
                 <div class="market-setting-field market-symbol-field">
                     <label for="market-symbol-input">自訂觀察幣種</label>
                     <textarea id="market-symbol-input" rows="2" placeholder="例如：BTC, ETH, SOL, LINK（可用逗號、空格或換行分隔）"></textarea>
-                    <small>輸入幣名或交易對，例如 BTC / BTCUSDT。會與預設市值前 25 大清單合併，不會取代主流幣。設定會保存在此瀏覽器。</small>
+                    <small>與市值前 25 大合併，保存在此瀏覽器。</small>
                 </div>
                 <div class="market-setting-field market-count-field">
                     <label for="market-rank-count">每個排行顯示數量</label>
@@ -140,10 +139,10 @@
                 <button type="button" id="market-apply-settings" class="market-refresh-btn">套用設定</button>
             </section>
             <div class="market-metrics" id="market-metrics">
-                <article class="market-metric"><span class="metric-title">觀察幣種上漲</span><strong id="market-up-count">—</strong><span class="metric-help">目前觀察清單中，價格高於 24 小時前的幣種數量。</span></article>
-                <article class="market-metric"><span class="metric-title">觀察幣種下跌</span><strong id="market-down-count">—</strong><span class="metric-help">目前觀察清單中，價格低於 24 小時前的幣種數量。</span></article>
-                <article class="market-metric"><span class="metric-title">上漲比例</span><strong id="market-up-ratio">—</strong><span class="metric-help">上漲幣種占本次觀察清單的比例；越高代表上漲較普遍。</span></article>
-                <article class="market-metric"><span class="metric-title">24 小時成交額</span><strong id="market-total-volume">—</strong><span class="metric-help">觀察清單的 USDT 成交額加總，不是流入市場的資金量。</span></article>
+                <article class="market-metric"><span class="metric-title">觀察幣種上漲</span><strong id="market-up-count">—</strong></article>
+                <article class="market-metric"><span class="metric-title">觀察幣種下跌</span><strong id="market-down-count">—</strong></article>
+                <article class="market-metric"><span class="metric-title">上漲比例</span><strong id="market-up-ratio">—</strong></article>
+                <article class="market-metric"><span class="metric-title">24 小時成交額</span><strong id="market-total-volume">—</strong><span class="metric-help">非資金流入</span></article>
             </div>
             <div class="market-tip" id="market-summary-tip"><strong>市場研判</strong><span>載入數據後，這裡會根據你選定的幣種產生白話解讀與觀察方向。</span></div>
             <div class="market-insight-grid" id="market-insight-grid">
@@ -153,24 +152,23 @@
             </div>
             <section class="market-observations">
                 <div class="market-rank-heading"><h3>值得留意的訊號</h3><span class="info-tip" title="依照 24 小時漲跌幅、價格在當日高低區間的位置與成交額做規則判讀，不是預測，也不是買賣指令。">i</span></div>
-                <p class="market-explainer">以下是可驗證的規則提示，不會把單一數字包裝成必漲／必跌訊號。</p>
-                <ul id="market-observation-list" class="market-observation-list"><li>等待市場數據載入。</li></ul>
+                                <ul id="market-observation-list" class="market-observation-list"><li>等待市場數據載入。</li></ul>
             </section>
             <div class="market-rank-grid">
                 <section class="market-rank-card">
                     <div class="market-rank-heading"><h3>漲幅排行 Top <span id="market-gainers-count-label">10</span></h3><span class="info-tip" title="顯示符合成交額門檻的 現貨交易對中，24 小時漲幅最高的幣種。高漲幅也可能伴隨較高波動風險。">i</span></div>
-                    <p class="market-explainer">漲幅高表示過去 24 小時價格上升較多，不代表現在追買就會繼續漲。</p>
+                    <p class="market-explainer">漲多不代表會續漲。</p>
                     <div class="market-table-wrap"><table class="market-table"><thead><tr><th># / 幣種</th><th>價格</th><th>24h 漲跌</th><th>成交額</th></tr></thead><tbody id="market-gainers-body"><tr><td colspan="4" class="muted">載入中…</td></tr></tbody></table></div>
                 </section>
                 <section class="market-rank-card">
                     <div class="market-rank-heading"><h3>跌幅排行 Top <span id="market-losers-count-label">10</span></h3><span class="info-tip" title="顯示符合成交額門檻的 現貨交易對中，24 小時跌幅最大的幣種。跌得多不代表便宜，也可能繼續下跌。">i</span></div>
-                    <p class="market-explainer">用來找出弱勢幣種及市場風險，不要只因跌幅大就認為值得抄底。</p>
+                    <p class="market-explainer">跌多不代表便宜。</p>
                     <div class="market-table-wrap"><table class="market-table"><thead><tr><th># / 幣種</th><th>價格</th><th>24h 漲跌</th><th>成交額</th></tr></thead><tbody id="market-losers-body"><tr><td colspan="4" class="muted">載入中…</td></tr></tbody></table></div>
                 </section>
                 <section class="market-rank-card market-volume-collapsible">
                     <details>
                         <summary><span>成交額排行 Top <span id="market-volume-count-label">10</span></span><span class="info-tip" title="成交額是 24 小時內成交的交易金額。成交額高通常代表交易較活躍，但不代表一定會上漲。">i</span></summary>
-                        <p class="market-explainer">看哪些幣最熱門、交易最活躍。此處按 24 小時 USDT 成交額排序。</p>
+                        <p class="market-explainer">依 24h USDT 成交額排序。</p>
                         <div class="market-table-wrap"><table class="market-table"><thead><tr><th># / 幣種</th><th>價格</th><th>24h 漲跌</th><th>成交額</th></tr></thead><tbody id="market-volume-body"><tr><td colspan="4" class="muted">載入中…</td></tr></tbody></table></div>
                     </details>
                 </section>
@@ -183,13 +181,13 @@
             <div class="section-heading">
                 <div>
                     <h2 class="section-title">定投報酬</h2>
-                    <p class="section-hint">輸入定投期間與金額，依 Binance 歷史價格估算每次買入後的最終價值</p>
+                    <p class="section-hint">依 Binance 歷史價估算定投結果。</p>
                 </div>
             </div>
 
             <section class="dca-discovery">
                 <div class="section-heading"><h3 class="section-title">定投推薦總覽</h3><span class="last-updated">依 Binance 可取得的歷史資料</span></div>
-                <p class="section-hint">自動掃描幣種，依所選定投頻率的歷史定投平均成本與即時現價分級。點選幣種可查看完整最佳／最差情境。</p>
+                <p class="section-hint">現價相對歷史定投成本分級，點幣種看詳情。</p>
                 <div class="dca-discovery-controls">
                     <label>掃描範圍 <select id="dca-scan-universe"><option value="all" selected>全部合格現貨（全幣種）</option><option value="top25">市值前 25 大</option></select></label>
                     <label>搜尋幣種 <input id="dca-discovery-search" type="search" placeholder="例如 BTC、SOL" autocomplete="off"></label>
@@ -198,7 +196,7 @@
                 </div>
                 <div class="dca-tier-summary" id="dca-tier-summary"><span>尚未掃描</span></div>
                 <div class="dca-discovery-list" id="dca-discovery-list"><div class="muted">按「掃描推薦幣種」開始分析；首次掃描會需要一些時間。</div></div>
-                <p class="field-help">注意：分級只反映現價相對該幣種歷史定投成本的位置，不代表未來獲利保證；新上架、資料缺漏或流動性較低的幣種可能無法完整分析。</p>
+                <p class="field-help">分級非獲利保證；新幣／低流動性可能資料不全。</p>
             </section>
             <div id="dca-detail-modal" class="dca-modal" hidden role="dialog" aria-modal="true" aria-labelledby="dca-modal-title">
                 <div class="dca-modal-backdrop" data-close-dca-modal></div>
@@ -216,7 +214,7 @@
                         <button type="button" id="dca-symbol-toggle" class="symbol-picker-toggle" aria-label="展開幣種清單" title="選擇幣種">▾</button>
                         <div id="dca-symbol-options" class="symbol-options" role="listbox" hidden></div>
                     </div>
-                    <small class="field-help">可點選市值前 25 大幣種，也可直接輸入其他 Binance 現貨幣種。</small>
+                    
                 </div>
                 <div class="form-row">
                     <label for="dca-start">開始時間</label>
@@ -240,7 +238,7 @@
                 <div class="form-row">
                     <label for="dca-amount">每次定投金額（USDT）</label>
                     <input type="number" id="dca-amount" min="0.01" step="0.01" inputmode="decimal" value="100" placeholder="預設 100">
-                    <small class="field-help">未填或清空時自動使用 100 USDT。</small>
+                    <small class="field-help">清空自動用 100。</small>
                 </div>
             </div>
 
@@ -282,7 +280,7 @@
 
         <section class="card kline-panel feature-panel" data-feature-panel="kline" role="tabpanel" hidden>
             <h2 class="section-title">K 棒漲跌幅至現價</h2>
-            <p class="section-hint">含 Binance 上架幣種市值前 25、漲幅前 15、跌幅前 15，以及您自填的幣種（現貨）</p>
+            <p class="section-hint">市值前 25＋漲跌幅前 15＋自訂幣種。</p>
 
             <div class="form-row">
                 <label for="kline-interval">K 週期</label>
@@ -338,7 +336,7 @@
 
         <footer class="app-footer">
             <span>行情來源：Binance Spot · 恐慌指數：Alternative.me</span>
-            <span>PWA 前端＋常駐監控後端（需依 DEPLOY.md 部署）</span>
+            <span>僅供參考，非投資建議</span>
         </footer>
     </main>
 

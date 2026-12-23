@@ -415,7 +415,7 @@ async function queryKlineChangeToNow() {
         const sample = rows.find((r) => r.openTime != null);
         if (sample) {
             const customLabel = customSymbols.length
-                ? customSymbols.map(symbolLabel).join(", ")
+                ? customSymbols.map(s => escapeHtml(symbolLabel(s))).join(", ")
                 : null;
             metaEl.innerHTML = `
                 <span class="meta-strong">${interval} K</span>
@@ -456,7 +456,10 @@ function formatUpdatedTime() {
     });
 }
 
+let refreshInProgress = false;
 async function refreshWebApp() {
+    if (refreshInProgress) return;
+    refreshInProgress = true;
     refreshButton.disabled = true;
     refreshButton.classList.add("is-refreshing");
     setAppStatus("更新市場資料中…", false, true);
@@ -473,6 +476,7 @@ async function refreshWebApp() {
         console.error("更新市場資料失敗：", error);
         setAppStatus("部分市場資料更新失敗，請稍後重試", true);
     } finally {
+        refreshInProgress = false;
         refreshButton.disabled = false;
         refreshButton.classList.remove("is-refreshing");
     }
@@ -1483,7 +1487,7 @@ document.getElementById('alerts-notify-btn')?.addEventListener('click',async()=>
     }
     loadMarketAlerts(true);
 });
-setInterval(()=>{if(localStorage.getItem('cpc_alert_notifications')==='on'||document.querySelector('[data-feature-tab="alerts"]')?.classList.contains('active'))loadMarketAlerts(false);},60000);
+setInterval(()=>{if(document.hidden)return;if(localStorage.getItem('cpc_alert_notifications')==='on'||document.querySelector('[data-feature-tab="alerts"]')?.classList.contains('active'))loadMarketAlerts(false);},60000);
 // Immediately load saved history; the server performs background scans independently when deployed.
 loadMarketAlerts(true);
 
