@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v14";
+const CACHE_VERSION = "v15";
 const CACHE_NAME = `crypto-price-checker-${CACHE_VERSION}`;
 const APP_SHELL = ["./", "./index.html", "./app.js", "./shared.js", "./style.css", "./manifest.webmanifest", "./icon.png", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())));
@@ -27,4 +27,18 @@ self.addEventListener('notificationclick', event => {
         if (existing) return existing.focus();
         return self.clients.openWindow(target);
     }));
+});
+
+self.addEventListener('pushsubscriptionchange', event => {
+    event.waitUntil((async () => {
+        try {
+            const keyRes = await fetch('/api/push/vapid-public-key', { cache: 'no-store' });
+            const { publicKey } = await keyRes.json();
+            const raw = publicKey.replace(/-/g, '+').replace(/_/g, '/');
+            const padded = raw + '='.repeat((4 - raw.length % 4) % 4);
+            const keyBytes = Uint8Array.from(atob(padded), c => c.charCodeAt(0));
+            const sub = event.newSubscription || await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes });
+            await fetch('/api/push/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sub) });
+        } catch {}
+    })());
 });

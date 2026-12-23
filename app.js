@@ -1499,10 +1499,30 @@ async function tryLoadServerAlerts(force=false) {
         const data=await res.json();if(!Array.isArray(data.alerts))return false;
         alertsServerMode=true;
         renderAlertHistory(data.alerts,`後端常駐監控 · 高成交量合格現貨交易對 · ${data.lastScanCount||0} 種已掃描 · ${data.lastScanAt?'最近掃描 '+new Date(data.lastScanAt).toLocaleString('zh-TW',{hour12:false}):'首次掃描中'}${data.scanning?' · 掃描中':''}${data.lastScanErrors?` · ${data.lastScanErrors} 項資料錯誤`:''}${data.lastScanError?` · ${data.lastScanError}`:''}`);
-        const pushNote=document.getElementById('push-status-note');
-        if(pushNote)fetch('/api/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{pushNote.textContent=h.webPushConfigured?'背景推播已就緒：按「啟用背景手機推播」、允許通知，就能在沒打開 App 時收到告警（iPhone 需先加入主畫面再開啟）。':'後端監控運作中，推播設定中，稍後重新整理再試。';}).catch(()=>{pushNote.textContent='推播狀態無法確認。';});
+        updatePushStatusNote();
         alertsLastLoaded=Date.now();return true;
     } catch { return false; }
+}
+
+async function updatePushStatusNote(){
+    const note=document.getElementById('push-status-note'); if(!note)return;
+    const ios=/iP(hone|ad|od)/.test(navigator.userAgent);
+    const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+    if(ios&&!standalone){note.textContent='⚠️ iPhone 必須先「加入主畫面」，再從主畫面圖示開啟，才能啟用背景推播（Safari 分頁不支援）。';return;}
+    if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){note.textContent='⚠️ 此瀏覽器不支援背景推播，請改用主畫面圖示開啟。';return;}
+    try{
+        const reg=await navigator.serviceWorker.ready;
+        const sub=await reg.pushManager.getSubscription();
+        if(sub&&Notification.permission==='granted'){
+            // 每次開啟自動重新同步訂閱到後端，避免訂閱遺失/過期
+            fetch('/api/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)}).catch(()=>{});
+            note.textContent='✅ 背景推播已綁定此裝置：沒打開 App 也會收到異常告警。';
+        }else if(Notification.permission==='denied'){
+            note.textContent='⚠️ 通知權限已被封鎖，請到系統設定允許此 App 通知後再按啟用。';
+        }else{
+            note.textContent='背景推播尚未綁定：按「啟用背景手機推播」並允許通知，綁定後會立即傳送測試推播確認。';
+        }
+    }catch{note.textContent='推播狀態無法確認，請重新整理。';}
 }
 async function notifyAlert(signal) {
     if(localStorage.getItem('cpc_alert_notifications')!=='on'||!('Notification'in window)||Notification.permission!=='granted')return;
@@ -1532,13 +1552,17 @@ document.getElementById('alerts-notify-btn')?.addEventListener('click',async()=>
     try {
         const keyRes=await fetch('/api/push/vapid-public-key',{cache:'no-store'});if(!keyRes.ok)throw new Error('後端尚未部署');const {publicKey}=await keyRes.json();
         const reg=await navigator.serviceWorker.ready;let subscription=await reg.pushManager.getSubscription();
-        if(!subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:(()=>{const raw=publicKey.replace(/-/g,'+').replace(/_/g,'/');const padded=raw+'='.repeat((4-raw.length%4)%4);return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));})()});
+        const keyBytes=(()=>{const raw=publicKey.replace(/-/g,'+').replace(/_/g,'/');const padded=raw+'='.repeat((4-raw.length%4)%4);return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));})();
+        const existingKey=subscription?.options?.applicationServerKey?new Uint8Array(subscription.options.applicationServerKey):null;
+        if(subscription&&existingKey&&(existingKey.length!==keyBytes.length||existingKey.some((b,i)=>b!==keyBytes[i]))){await subscription.unsubscribe();subscription=null;}
+        if(!subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes});
         const saveRes=await fetch('/api/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(subscription)});if(!saveRes.ok)throw new Error('推播訂閱未能保存');
-        status.textContent='✅ 背景推播已綁定：沒打開 App 也會收到異常告警。';
+        await updatePushStatusNote();
+        const testRes=await fetch('/api/push/test',{method:'POST'}).then(r=>r.json()).catch(()=>null);
+        status.textContent=testRes?.ok?'✅ 背景推播已綁定，測試推播已送出，請確認有收到通知。':'✅ 背景推播已綁定（測試推播冷卻中，稍後告警會正常送達）。';
     }catch(e){status.textContent=`本頁通知已開啟，但背景推播綁定失敗（${e.message}）。請確認用主畫面圖示開啟（iPhone）後再按一次。`;
         if(!alertsServerMode)loadMarketAlerts(true);
     }
-    loadMarketAlerts(true);
 });
 setInterval(()=>{if(document.hidden)return;if(localStorage.getItem('cpc_alert_notifications')==='on'||document.querySelector('[data-feature-tab="alerts"]')?.classList.contains('active'))loadMarketAlerts(false);},60000);
 // Immediately load saved history; the server performs background scans independently when deployed.

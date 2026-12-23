@@ -651,8 +651,8 @@ async function sendWebPush(subscription, payload, env) {
       Authorization: `vapid t=${jwt}, k=${vapid.publicKey}`,
       "Content-Type": "application/octet-stream",
       "Content-Encoding": "aes128gcm",
-      "TTL": "60",
-      "Urgency": "normal"
+      "TTL": "86400",
+      "Urgency": "high"
     },
     body
   });
@@ -745,8 +745,8 @@ async function notifyAlertBatch(alerts, env) {
 
   const payload = {
     title: `定投掃描：${alerts.length} 個新訊號`,
-    body: lines.join("\n\n").slice(0, 1800),
-    url: "/api/alerts"
+    body: lines.join("\n\n").slice(0, 900),
+    url: "/"
   };
 
   const sends = [sendBrowserPush(payload, env)];
@@ -1170,6 +1170,7 @@ export default {
             env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID
           ),
           webPushConfigured: await getVapidKeys(env).then(()=>true).catch(()=>false),
+          pushSubscriptions: await env.DB.prepare("SELECT COUNT(*) AS n FROM push_subscriptions").first().then(r=>r?.n??0).catch(()=>null),
           endpoints: [
             "/api/health",
             "/api/prices",
@@ -1480,6 +1481,14 @@ export default {
           .run();
 
         return reply({ ok: true, unsubscribed: true });
+      }
+
+      if (path === "/api/push/test" && method === "POST") {
+        const last = await env.PUSH_KV.get("push_test_cooldown");
+        if (last) return reply({ ok:false, error:"測試推播冷卻中，請 1 分鐘後再試" }, 429);
+        await env.PUSH_KV.put("push_test_cooldown","1",{expirationTtl:60});
+        const result = await sendBrowserPush({title:"✅ 背景推播測試",body:"收到這則代表關閉 App 也能收到異常告警。",url:"/"}, env);
+        return reply({ ok: result.sent>0, ...result });
       }
 
       if (path === "/api/admin/scan" && method === "POST") {
