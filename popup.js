@@ -38,10 +38,6 @@ const KLINE_INTERVAL_MS = {
     "1w": 7 * 24 * 60 * 60 * 1000,
 };
 
-function symbolLabel(symbol) {
-    return symbol.replace(/USDT$/, "");
-}
-
 function formatPrice(symbol, price) {
     price = parseFloat(price);
     if (Number.isNaN(price)) return "—";
@@ -50,19 +46,6 @@ function formatPrice(symbol, price) {
         return price.toFixed(4);
     }
     return price.toFixed(2);
-}
-
-function formatPct(pct) {
-    if (pct == null || Number.isNaN(pct)) return "—";
-    const n = Number(pct);
-    return n >= 0 ? `+${n.toFixed(2)}%` : `${n.toFixed(2)}%`;
-}
-
-function normalizeBinanceSymbol(input) {
-    const s = input.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (!s) return "";
-    if (s.endsWith("USDT")) return s;
-    return `${s}USDT`;
 }
 
 function parseCustomSymbols(raw) {
@@ -77,16 +60,6 @@ function parseCustomSymbols(raw) {
         }
     }
     return out;
-}
-
-async function mapInChunks(items, chunkSize, fn) {
-    const results = [];
-    for (let i = 0; i < items.length; i += chunkSize) {
-        const chunk = items.slice(i, i + chunkSize);
-        const chunkResults = await Promise.all(chunk.map(fn));
-        results.push(...chunkResults);
-    }
-    return results;
 }
 
 function isLikelySpotUsdtPair(symbol) {
@@ -158,7 +131,7 @@ function renderLivePriceTable() {
     tbody.innerHTML = LIVE_SYMBOLS.map(
         (symbol) => `
         <tr>
-            <td class="sym">${symbolLabel(symbol)}</td>
+            <td class="sym">${escapeHtml(symbolLabel(symbol))}</td>
             <td id="${symbol.toLowerCase()}-binance">…</td>
             <td id="${symbol.toLowerCase()}-okx">…</td>
         </tr>`
@@ -296,7 +269,7 @@ function renderCompareTable(rows, highlightSymbols, tagMap) {
             return `
             <tr class="${hl}">
                 <td>${i + 1}</td>
-                <td class="sym">${symbolLabel(row.symbol)}</td>
+                <td class="sym">${escapeHtml(symbolLabel(row.symbol))}</td>
                 <td class="tags-cell">${renderTagBadges(tags)}</td>
                 <td>${formatPrice(row.symbol, row.basePrice)}</td>
                 <td>${formatPrice(row.symbol, row.currentPrice)}</td>
@@ -312,7 +285,7 @@ function renderCompareTable(rows, highlightSymbols, tagMap) {
                 return `
             <tr class="row-error${highlightSet.has(row.symbol) ? " row-highlight" : ""}">
                 <td>—</td>
-                <td class="sym">${symbolLabel(row.symbol)}</td>
+                <td class="sym">${escapeHtml(symbolLabel(row.symbol))}</td>
                 <td class="tags-cell">${renderTagBadges(tags)}</td>
                 <td colspan="3">${row.error}</td>
             </tr>`;

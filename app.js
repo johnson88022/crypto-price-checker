@@ -33,10 +33,6 @@ const KLINE_INTERVAL_MS = {
     "1M": 30 * 24 * 60 * 60 * 1000,
 };
 
-function symbolLabel(symbol) {
-    return symbol.replace(/USDT$/, "");
-}
-
 function formatPrice(symbol, price) {
     price = Number(price);
     if (!Number.isFinite(price)) return "—";
@@ -47,19 +43,6 @@ function formatPrice(symbol, price) {
         maximumFractionDigits: digits,
         useGrouping: false
     });
-}
-
-function formatPct(pct) {
-    if (pct == null || Number.isNaN(pct)) return "—";
-    const n = Number(pct);
-    return n >= 0 ? `+${n.toFixed(2)}%` : `${n.toFixed(2)}%`;
-}
-
-function normalizeBinanceSymbol(input) {
-    const s = input.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (!s) return "";
-    if (s.endsWith("USDT")) return s;
-    return `${s}USDT`;
 }
 
 function parseCustomSymbols(raw) {
@@ -74,16 +57,6 @@ function parseCustomSymbols(raw) {
         }
     }
     return out;
-}
-
-async function mapInChunks(items, chunkSize, fn) {
-    const results = [];
-    for (let i = 0; i < items.length; i += chunkSize) {
-        const chunk = items.slice(i, i + chunkSize);
-        const chunkResults = await Promise.all(chunk.map(fn));
-        results.push(...chunkResults);
-    }
-    return results;
 }
 
 function isLikelySpotUsdtPair(symbol) {
@@ -155,7 +128,7 @@ function renderLivePriceTable() {
     const tbody = document.getElementById("live-price-body");
     tbody.innerHTML = LIVE_SYMBOLS.map((symbol) => `
         <tr>
-            <td class="sym">${symbolLabel(symbol)}</td>
+            <td class="sym">${escapeHtml(symbolLabel(symbol))}</td>
             <td id="${symbol.toLowerCase()}-binance" class="live-current-price">載入中…</td>
         </tr>`).join("");
 }
@@ -295,7 +268,7 @@ function renderCompareTable(rows, highlightSymbols, tagMap) {
             return `
             <tr class="${hl}">
                 <td>${i + 1}</td>
-                <td class="sym">${symbolLabel(row.symbol)}</td>
+                <td class="sym">${escapeHtml(symbolLabel(row.symbol))}</td>
                 <td class="tags-cell">${renderTagBadges(tags)}</td>
                 <td>${formatPrice(row.symbol, row.basePrice)}</td>
                 <td>${formatPrice(row.symbol, row.currentPrice)}</td>
@@ -311,7 +284,7 @@ function renderCompareTable(rows, highlightSymbols, tagMap) {
                 return `
             <tr class="row-error${highlightSet.has(row.symbol) ? " row-highlight" : ""}">
                 <td>—</td>
-                <td class="sym">${symbolLabel(row.symbol)}</td>
+                <td class="sym">${escapeHtml(symbolLabel(row.symbol))}</td>
                 <td class="tags-cell">${renderTagBadges(tags)}</td>
                 <td colspan="3">${row.error}</td>
             </tr>`;
@@ -618,7 +591,7 @@ function renderMarketRankRows(elementId, rows) {
     tbody.innerHTML = rows.map((row, index) => {
         const pct = Number(row.priceChangePercent);
         const pctClass = pct > 0 ? "market-up" : pct < 0 ? "market-down" : "market-flat";
-        return `<tr><td><span class="market-rank-number">${index + 1}</span><strong>${symbolLabel(row.symbol)}</strong></td><td class="market-number">${formatMarketPrice(row.symbol, row.lastPrice)}</td><td class="${pctClass} market-number">${formatPct(pct)}</td><td class="market-number">${formatCompactMoney(row.quoteVolume)}</td></tr>`;
+        return `<tr><td><span class="market-rank-number">${index + 1}</span><strong>${escapeHtml(symbolLabel(row.symbol))}</strong></td><td class="market-number">${formatMarketPrice(row.symbol, row.lastPrice)}</td><td class="${pctClass} market-number">${formatPct(pct)}</td><td class="market-number">${formatCompactMoney(row.quoteVolume)}</td></tr>`;
     }).join("");
 }
 
@@ -662,7 +635,7 @@ function buildMarketObservations(rows, upRatio, medianChange, concentration) {
     strength.forEach(row => messages.push({ title: `${symbolLabel(row.symbol)} 動能值得追蹤`, text: `24 小時漲幅 ${formatPct(Number(row.priceChangePercent))}，現價位於當日高低區間約 ${(getMarketRangePosition(row) || 0).toFixed(0)}% 位置，且成交額達 ${formatCompactMoney(Number(row.quoteVolume))} USDT。這表示目前偏強，不代表後續必漲。`, type: "positive" }));
 
     if (messages.length < 4) messages.push({ title: "下一步怎麼看", text: "先觀察市場廣度是否延續，再確認個別幣種的漲幅、當日區間位置及成交額是否相互支持。此頁只有 24 小時快照，不能單靠它判定趨勢反轉。", type: "neutral" });
-    list.innerHTML = messages.slice(0, 7).map(item => `<li class="observation-${item.type}"><strong>${item.title}</strong><span>${item.text}</span></li>`).join("");
+    list.innerHTML = messages.slice(0, 7).map(item => `<li class="observation-${escapeHtml(item.type)}"><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.text)}</span></li>`).join("");
 }
 
 async function loadMarketOverview(force = false) {
@@ -1209,8 +1182,8 @@ function renderDcaDiscoveryRows(errors = []) {
     const tier = document.getElementById("dca-tier-filter")?.value || "all";
     const source = dcaDiscoveryRows.length ? dcaDiscoveryRows : (window.dcaDiscoveryRows || []);
     const filtered = source.filter(r => (!query || symbolLabel(r.symbol).includes(query)) && (tier === "all" || String(r.tier.rank) === tier));
-    list.innerHTML = filtered.map(r => `<button type="button" class="dca-discovery-row" data-dca-symbol="${r.symbol}" data-dca-start="${r.firstDate}">
-        <span class="dca-discovery-coin"><strong>${symbolLabel(r.symbol)}</strong><small>${r.count.toLocaleString()} 次定投樣本 · 起始 ${r.firstDate}</small></span>
+    list.innerHTML = filtered.map(r => `<button type="button" class="dca-discovery-row" data-dca-symbol="${escapeHtml(r.symbol)}" data-dca-start="${escapeHtml(r.firstDate)}">
+        <span class="dca-discovery-coin"><strong>${escapeHtml(symbolLabel(r.symbol))}</strong><small>${r.count.toLocaleString()} 次定投樣本 · 起始 ${r.firstDate}</small></span>
         <span class="dca-discovery-price"><strong>${formatPrice(r.symbol,r.current)} USDT</strong><small>均價 ${formatPrice(r.symbol,r.avg)} USDT</small></span>
         <span class="dca-discovery-grade ${r.tier.cls}">${r.tier.label}<small>${formatPct(r.pct)}</small></span></button>`).join("") || '<div class="muted">目前篩選條件沒有符合的幣種。</div>';
     if (errors.length) list.insertAdjacentHTML("beforeend", `<div class="dca-scan-errors">無法分析 ${errors.length} 種（交易對不存在、歷史資料不足或 API 暫時受限）；例如：${errors.slice(0, 25).map(r=>symbolLabel(r.symbol)).join("、")}${errors.length > 25 ? "…" : ""}</div>`);
@@ -1318,7 +1291,7 @@ async function scanDcaRecommendations() {
         const summaryNote = document.getElementById("dca-tier-summary");
         if (summaryNote) summaryNote.dataset.total = String(valid.length);
     } catch (e) {
-        list.innerHTML = `<div class="error-text">掃描失敗：${e.message || "請稍後重試"}</div>`;
+        list.innerHTML = `<div class="error-text">掃描失敗：${escapeHtml(e.message || "請稍後重試")}</div>`;
     } finally {
         dcaDiscoveryScanInProgress = false;
         button.disabled = false;
@@ -1460,7 +1433,7 @@ function renderAlertHistory(rows, statusText) {
     const visible=alertView==='recent'?recent:older;
     const count=document.getElementById('alert-view-count'); if(count)count.textContent=alertView==='recent'?`${recent.length} 筆`:`${older.length} 筆`;
     document.querySelectorAll('[data-alert-view]').forEach(tab=>{const active=tab.dataset.alertView===alertView;tab.classList.toggle('active',active);tab.setAttribute('aria-selected',String(active));});
-    list.innerHTML=visible.slice(0,150).map(r=>`<article class="alert-row ${r.direction==='LONG'?'alert-long':'alert-short'}"><div class="alert-coin"><strong>${symbolLabel(r.symbol)} <span class="direction-pill ${r.direction==='LONG'?'signal-long':'signal-short'}">${r.direction==='LONG'?'做多':'做空'}</span></strong><small>${r.interval||r.intervalCode||'—'} · ${r.kind||'條件觸發'} · ${new Date(Number(r.timestamp||Date.now())).toLocaleString('zh-TW',{hour12:false})}</small></div><div class="alert-change ${r.direction==='LONG'?'market-up':'market-down'}">${formatPrice(r.symbol,r.price)}<small>${r.relativeVolume==null?'價格位置提示':`量能 ${Number(r.relativeVolume).toFixed(2)}×`}</small></div><div class="alert-reasons">${(r.reasons||[]).slice(0,4).map(x=>`<span>${x}</span>`).join('')}</div></article>`).join('')||`<div class="alert-empty"><strong>${alertView==='recent'?'近 1 小時沒有符合條件的告警':'目前沒有更早的歷史告警'}</strong><span>${alertView==='recent'?'這代表目前沒有通過確認規則的訊號，不會為了填滿畫面而降低門檻。':'新紀錄超過一小時後會自動整理到這裡。'}</span></div>`;
+    list.innerHTML=visible.slice(0,150).map(r=>`<article class="alert-row ${r.direction==='LONG'?'alert-long':'alert-short'}"><div class="alert-coin"><strong>${escapeHtml(symbolLabel(r.symbol))} <span class="direction-pill ${r.direction==='LONG'?'signal-long':'signal-short'}">${r.direction==='LONG'?'做多':'做空'}</span></strong><small>${escapeHtml(r.interval||r.intervalCode||'—')} · ${escapeHtml(r.kind||'條件觸發')} · ${new Date(Number(r.timestamp||Date.now())).toLocaleString('zh-TW',{hour12:false})}</small></div><div class="alert-change ${r.direction==='LONG'?'market-up':'market-down'}">${formatPrice(r.symbol,r.price)}<small>${r.relativeVolume==null?'價格位置提示':`量能 ${Number(r.relativeVolume).toFixed(2)}×`}</small></div><div class="alert-reasons">${(r.reasons||[]).slice(0,4).map(x=>`<span>${escapeHtml(x)}</span>`).join('')}</div></article>`).join('')||`<div class="alert-empty"><strong>${alertView==='recent'?'近 1 小時沒有符合條件的告警':'目前沒有更早的歷史告警'}</strong><span>${alertView==='recent'?'這代表目前沒有通過確認規則的訊號，不會為了填滿畫面而降低門檻。':'新紀錄超過一小時後會自動整理到這裡。'}</span></div>`;
     const status=document.getElementById('alerts-status');if(status)status.textContent=statusText;
 }
 document.querySelectorAll('[data-alert-view]').forEach(tab=>tab.addEventListener('click',()=>{alertView=tab.dataset.alertView;renderAlertHistory(currentAlertRows,document.getElementById('alerts-status')?.textContent||'');}));
@@ -1532,7 +1505,7 @@ function analysisSourceText(c, interval, basis) { return `${interval} · 開盤 
 function renderAnalysisLevels(levels, symbol, interval) {
   const root=document.getElementById('analysis-levels'); root.innerHTML='';
   if(!levels.length){root.innerHTML='<p class="muted">資料不足，無法確認關鍵價位。</p>';return;}
-  for(const level of levels){const card=document.createElement('button');card.type='button';card.className='analysis-level';card.innerHTML=`<span class="level-name">${level.name}</span><strong>${analysisFmtPrice(level.price)}</strong><small>${level.basis}</small><small>${level.candle?`${interval} · ${analysisFmtTime(level.candle.openTime)}`:'無法確認來源 K 棒'}</small>`;card.addEventListener('click',()=>{const detail=document.getElementById('analysis-candle-source');detail.hidden=false;detail.innerHTML=`<strong>${level.name}｜${analysisFmtPrice(level.price)}</strong><p>${level.reason}</p><p>${level.candle?analysisSourceText(level.candle,interval,level.basis):'資料不足，無法追溯單根 K 棒。'}</p><p>資料來源：Binance 公開 K 線 API。確認方式：僅使用已收盤 K 棒；後續驗證需等待新 K 線形成，本次不宣稱已獲後續確認。</p>`;});root.appendChild(card);}
+  for(const level of levels){const card=document.createElement('button');card.type='button';card.className='analysis-level';card.innerHTML=`<span class="level-name">${escapeHtml(level.name)}</span><strong>${analysisFmtPrice(level.price)}</strong><small>${escapeHtml(level.basis)}</small><small>${level.candle?`${interval} · ${analysisFmtTime(level.candle.openTime)}`:'無法確認來源 K 棒'}</small>`;card.addEventListener('click',()=>{const detail=document.getElementById('analysis-candle-source');detail.hidden=false;detail.innerHTML=`<strong>${escapeHtml(level.name)}｜${analysisFmtPrice(level.price)}</strong><p>${escapeHtml(level.reason)}</p><p>${escapeHtml(level.candle?analysisSourceText(level.candle,interval,level.basis):'資料不足，無法追溯單根 K 棒。')}</p><p>資料來源：Binance 公開 K 線 API。確認方式：僅使用已收盤 K 棒；後續驗證需等待新 K 線形成，本次不宣稱已獲後續確認。</p>`;});root.appendChild(card);}
 }
 async function runTechnicalAnalysis() {
  const btn=document.getElementById('analysis-run'), status=document.getElementById('analysis-status-pill');btn.disabled=true;btn.textContent='分析中…';

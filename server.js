@@ -27,10 +27,17 @@ try { if (fs.existsSync(STATE_FILE)) state = { ...state, ...JSON.parse(fs.readFi
 function saveState() { const tmp = `${STATE_FILE}.tmp`; fs.writeFileSync(tmp, JSON.stringify(state)); fs.renameSync(tmp, STATE_FILE); }
 let vapidKeys;
 const VAPID_FILE = path.join(DATA_DIR, 'vapid.json');
-try { vapidKeys = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8')); } catch { vapidKeys = webpush.generateVAPIDKeys(); fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys, null, 2)); }
+try { vapidKeys = JSON.parse(fs.readFileSync(VAPID_FILE, 'utf8')); fs.chmodSync(VAPID_FILE, 0o600); } catch { vapidKeys = webpush.generateVAPIDKeys(); fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys, null, 2), { mode: 0o600 }); fs.chmodSync(VAPID_FILE, 0o600); }
 webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@example.com', vapidKeys.publicKey, vapidKeys.privateKey);
 
-const json = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.binance.com https://www.okx.com https://api.coingecko.com https://api.alternative.me; manifest-src 'self'; worker-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+const json = (res, status, body) => { res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(body)); };
 function readBody(req) { return new Promise((resolve, reject) => { let raw = ''; req.on('data', chunk => { raw += chunk; if (raw.length > 1_000_000) reject(new Error('payload too large')); }); req.on('end', () => { try { resolve(raw ? JSON.parse(raw) : {}); } catch { reject(new Error('invalid JSON')); } }); req.on('error', reject); }); }
 function symbolLabel(symbol) { return symbol.replace(/USDT$/, ''); }
 function excludedSymbol(symbol, baseAsset) { const base = String(baseAsset || symbol.replace(/USDT$/, '')).toUpperCase(); return STABLE_BASES.has(base) || LEVERAGED.test(symbol) || symbol.includes('_'); }
@@ -142,7 +149,7 @@ function serveStatic(req, res) {
   if (!file.startsWith(ROOT + path.sep) || file === STATE_FILE || file.startsWith(DATA_DIR + path.sep)) { res.writeHead(403); return res.end('Forbidden'); }
   fs.readFile(file, (err, data) => { if (err) { res.writeHead(404); return res.end('Not found'); }
     const ext = path.extname(file); const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-    res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': ['.html','.js','.css'].includes(ext) ? 'no-cache' : 'public, max-age=3600' }); res.end(data);
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control': ['.html','.js','.css'].includes(ext) ? 'no-cache' : 'public, max-age=3600' }); res.end(data);
   });
 }
 const server = http.createServer(async (req, res) => {

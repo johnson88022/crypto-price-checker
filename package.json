@@ -4,6 +4,11 @@
   "private": true,
   "description": "Crypto Price Checker with persistent market alerts and background Web Push monitoring",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "dependencies": { "web-push": "^3.6.7" }
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/smoke.test.js"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
 }
