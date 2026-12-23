@@ -1,6 +1,6 @@
-const CACHE_VERSION = "v11";
+const CACHE_VERSION = "v12";
 const CACHE_NAME = `crypto-price-checker-${CACHE_VERSION}`;
-const APP_SHELL = ["./", "./index.html", "./app.js", "./style.css", "./manifest.webmanifest", "./icon.png", "./icon-192.png", "./icon-512.png"];
+const APP_SHELL = ["./", "./index.html", "./app.js", "./shared.js", "./style.css", "./manifest.webmanifest", "./icon.png", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("crypto-price-checker-") && key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {
