@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v12";
+const CACHE_VERSION = "v13";
 const CACHE_NAME = `crypto-price-checker-${CACHE_VERSION}`;
 const APP_SHELL = ["./", "./index.html", "./app.js", "./shared.js", "./style.css", "./manifest.webmanifest", "./icon.png", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())));
@@ -9,7 +9,7 @@ self.addEventListener("fetch", event => {
     const url = new URL(request.url);
     // Never cache API responses or third-party market data.
     if (url.pathname.startsWith("/api/") || ["https://api.binance.com", "https://www.okx.com", "https://api.alternative.me", "https://api.coingecko.com"].includes(url.origin)) return;
-    if (url.origin === self.location.origin) event.respondWith(fetch(request).then(response => {
+    if (url.origin === self.location.origin) event.respondWith(fetch(request,{cache:'no-store'}).then(response => {
         if (response && response.ok) { const copy = response.clone(); caches.open(CACHE_NAME).then(cache => cache.put(request, copy)); }
         return response;
     }).catch(() => caches.match(request).then(cached => cached || caches.match("./index.html"))));

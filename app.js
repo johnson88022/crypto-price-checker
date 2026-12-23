@@ -127,22 +127,46 @@ async function getOkxPrice(symbol) {
 function renderLivePriceTable() {
     const tbody = document.getElementById("live-price-body");
     tbody.innerHTML = LIVE_SYMBOLS.map((symbol) => `
-        <tr>
+        <tr data-live-symbol="${symbol}">
             <td class="sym">${escapeHtml(symbolLabel(symbol))}</td>
             <td id="${symbol.toLowerCase()}-binance" class="live-current-price">載入中…</td>
+            <td id="${symbol.toLowerCase()}-chg" class="live-chg">—</td>
+            <td id="${symbol.toLowerCase()}-vol" class="live-vol">—</td>
         </tr>`).join("");
+    tbody.querySelectorAll("[data-live-symbol]").forEach(row => row.addEventListener("click", () => {
+        const input = document.getElementById("analysis-symbol");
+        if (input) input.value = row.dataset.liveSymbol;
+        document.querySelector('[data-feature-tab="analysis"]')?.click();
+        if (typeof runTechnicalAnalysis === "function") runTechnicalAnalysis();
+    }));
 }
 
 async function updatePrices() {
-    // 即時報價僅顯示幣名與 Binance 現價；移除不穩定的歷史區間漲跌幅請求。
-    const priceMap = await fetchAllBinancePrices();
+    // 一次抓 24hr ticker：現價＋24h 漲跌＋成交額，並更新首頁速覽。
+    const res = await fetch("https://api.binance.com/api/v3/ticker/24hr", { cache: "no-store" });
+    if (!res.ok) throw new Error("無法取得 Binance 24h 行情");
+    const data = await res.json();
+    const bySymbol = new Map(data.map(t => [t.symbol, t]));
     let failed = 0;
     LIVE_SYMBOLS.forEach(symbol => {
+        const t = bySymbol.get(symbol);
         const priceCell = document.getElementById(`${symbol.toLowerCase()}-binance`);
-        const price = priceMap.get(symbol);
-        if (priceCell) priceCell.textContent = price == null ? "現價暫不可用" : formatPrice(symbol, price);
-        if (price == null) failed += 1;
+        const chgCell = document.getElementById(`${symbol.toLowerCase()}-chg`);
+        const volCell = document.getElementById(`${symbol.toLowerCase()}-vol`);
+        if (!t) { if (priceCell) priceCell.textContent = "暫不可用"; failed += 1; return; }
+        if (priceCell) priceCell.textContent = formatPrice(symbol, t.lastPrice);
+        const pct = Number(t.priceChangePercent);
+        if (chgCell) { chgCell.textContent = formatPct(pct); chgCell.className = "live-chg " + (pct > 0 ? "pct-up" : pct < 0 ? "pct-down" : ""); }
+        if (volCell) volCell.textContent = typeof formatCompactMoney === "function" ? formatCompactMoney(t.quoteVolume) : "—";
     });
+    const setOv = (id, sym) => {
+        const t = bySymbol.get(sym); if (!t) return;
+        const priceEl = document.getElementById(`ov-${id}`), chgEl = document.getElementById(`ov-${id}-chg`);
+        if (priceEl) priceEl.textContent = formatPrice(sym, t.lastPrice);
+        const pct = Number(t.priceChangePercent);
+        if (chgEl) { chgEl.textContent = `24h ${formatPct(pct)}`; chgEl.className = pct > 0 ? "pct-up" : pct < 0 ? "pct-down" : ""; }
+    };
+    setOv("btc", "BTCUSDT"); setOv("eth", "ETHUSDT");
     return failed;
 }
 
@@ -179,6 +203,9 @@ async function updateUI() {
     const el = document.getElementById("fear-greed-index");
     if (fearGreedIndex !== null) {
         el.textContent = fearGreedIndex;
+        const ov = document.getElementById("ov-fg"), ovLabel = document.getElementById("ov-fg-label");
+        if (ov) ov.textContent = fearGreedIndex;
+        if (ovLabel) ovLabel.textContent = fearGreedIndex <= 25 ? "極度恐慌" : fearGreedIndex <= 45 ? "恐慌" : fearGreedIndex <= 55 ? "中性" : fearGreedIndex <= 75 ? "貪婪" : "極度貪婪";
         setThemeFromFearGreed(fearGreedIndex);
     } else {
         el.textContent = "—";
@@ -294,6 +321,14 @@ function renderCompareTable(rows, highlightSymbols, tagMap) {
 
     tbody.innerHTML = html;
     table.hidden = false;
+    const summary = document.getElementById("kline-summary");
+    if (summary && valid.length) {
+        const best = valid[0], worst = valid[valid.length - 1];
+        const upCount = valid.filter(r => r.pct > 0).length;
+        const avg = valid.reduce((a, r) => a + r.pct, 0) / valid.length;
+        summary.hidden = false;
+        summary.innerHTML = `<span>上漲 <b class="pct-up">${upCount}</b>／下跌 <b class="pct-down">${valid.length - upCount}</b></span><span>平均 <b class="${avg >= 0 ? "pct-up" : "pct-down"}">${formatPct(avg)}</b></span><span>最強 <b>${escapeHtml(symbolLabel(best.symbol))} ${formatPct(best.pct)}</b></span><span>最弱 <b>${escapeHtml(symbolLabel(worst.symbol))} ${formatPct(worst.pct)}</b></span>${errors.length ? `<span>查無資料 ${errors.length} 檔（見表底原因）</span>` : ""}`;
+    } else if (summary) summary.hidden = true;
 }
 
 async function resolveTopMoverSymbols(interval, userTimeMs, priceMap, excludeSymbols) {
@@ -505,8 +540,10 @@ setInterval(() => {
 
 if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./service-worker.js", { scope: "./" })
-            .then(() => console.info("PWA Service Worker registered"))
+        let swReloaded = false;
+        navigator.serviceWorker.addEventListener("controllerchange", () => { if (!swReloaded) { swReloaded = true; location.reload(); } });
+        navigator.serviceWorker.register("./service-worker.js", { scope: "./", updateViaCache: "none" })
+            .then((reg) => { reg.update().catch(() => {}); setInterval(() => reg.update().catch(() => {}), 60000); })
             .catch((error) => console.error("Service Worker registration failed:", error));
     });
 }
@@ -677,6 +714,10 @@ async function loadMarketOverview(force = false) {
         const top3Volume = byVolume.slice(0, 3).reduce((sum, row) => sum + (Number(row.quoteVolume) || 0), 0);
         const concentration = totalVolume > 0 ? (top3Volume / totalVolume) * 100 : 0;
 
+        const btcRow = bySymbol.get("BTCUSDT"), ethRow = bySymbol.get("ETHUSDT");
+        const btcEl = document.getElementById("market-btc-chg"), ethEl = document.getElementById("market-eth-chg");
+        if (btcEl && btcRow) { btcEl.textContent = formatPct(Number(btcRow.priceChangePercent)); btcEl.className = Number(btcRow.priceChangePercent) >= 0 ? "pct-up" : "pct-down"; }
+        if (ethEl && ethRow) ethEl.textContent = `ETH 24h ${formatPct(Number(ethRow.priceChangePercent))}`;
         document.getElementById("market-up-count").textContent = `${upCount} / ${observedRows.length}`;
         document.getElementById("market-down-count").textContent = `${downCount} / ${observedRows.length}`;
         document.getElementById("market-up-ratio").textContent = `${upRatio.toFixed(0)}%`;
@@ -1059,6 +1100,11 @@ async function calculateDcaReturn() {
         profitEl.classList.toggle("pct-down", profit < 0);
         roiEl.classList.toggle("pct-up", roi >= 0);
         roiEl.classList.toggle("pct-down", roi < 0);
+        const holdDays = Math.max(1, Math.round((effectiveEnd - startDate) / 86400000));
+        const years = holdDays / 365;
+        const annEl = document.getElementById("dca-annualized"), holdEl = document.getElementById("dca-holding-days");
+        if (annEl) annEl.textContent = years >= 0.08 && finalValue > 0 ? `${(((finalValue / totalInvested) ** (1 / years) - 1) * 100).toFixed(2)}%／年` : "期間太短不年化";
+        if (holdEl) holdEl.textContent = `持有 ${holdDays} 天 · 平均成本 ${formatPrice(symbol, averageBuyPrice)}`;
 
         const frequencyLabel = { daily: "每天", weekly: "每週", monthly: "每月" }[frequency];
         const endLabel = untilNow ? "至今" : effectiveEnd.toLocaleDateString("zh-TW");
@@ -1439,6 +1485,11 @@ function renderAlertHistory(rows, statusText) {
     document.querySelectorAll('[data-alert-view]').forEach(tab=>{const active=tab.dataset.alertView===alertView;tab.classList.toggle('active',active);tab.setAttribute('aria-selected',String(active));});
     list.innerHTML=visible.slice(0,150).map(r=>`<article class="alert-row ${r.direction==='LONG'?'alert-long':'alert-short'}"><div class="alert-coin"><strong>${escapeHtml(symbolLabel(r.symbol))} <span class="direction-pill ${r.direction==='LONG'?'signal-long':'signal-short'}">${r.direction==='LONG'?'做多':'做空'}</span></strong><small>${escapeHtml(r.interval||r.intervalCode||'—')} · ${escapeHtml(r.kind||'條件觸發')} · ${new Date(Number(r.timestamp||Date.now())).toLocaleString('zh-TW',{hour12:false})}</small></div><div class="alert-change ${r.direction==='LONG'?'market-up':'market-down'}">${formatPrice(r.symbol,r.price)}<small>${r.relativeVolume==null?'價格位置提示':`量能 ${Number(r.relativeVolume).toFixed(2)}×`}</small></div><div class="alert-reasons">${(r.reasons||[]).slice(0,4).map(x=>`<span>${escapeHtml(x)}</span>`).join('')}</div></article>`).join('')||`<div class="alert-empty"><strong>${alertView==='recent'?'近 1 小時沒有符合條件的告警':'目前沒有更早的歷史告警'}</strong><span>${alertView==='recent'?'這代表目前沒有通過確認規則的訊號，不會為了填滿畫面而降低門檻。':'新紀錄超過一小時後會自動整理到這裡。'}</span></div>`;
     const status=document.getElementById('alerts-status');if(status)status.textContent=statusText;
+    const longN=recent.filter(r=>r.direction==='LONG').length, shortN=recent.length-longN;
+    const sumEl=document.getElementById('alerts-summary');
+    if(sumEl)sumEl.innerHTML=`<span>近 1 小時 <b>${recent.length}</b> 筆</span><span class="pct-up">做多 ${longN}</span><span class="pct-down">做空 ${shortN}</span><span>歷史共 ${currentAlertRows.length} 筆</span><span>${recent.length?'點下方卡片看依據':'無訊號＝條件未同時成立，不降門檻湊數'}</span>`;
+    const ovA=document.getElementById('ov-alerts'); if(ovA)ovA.textContent=recent.length;
+    const ovN=document.getElementById('ov-alerts-note'); if(ovN)ovN.textContent=recent.length?`多 ${longN} · 空 ${shortN}`:'目前無新訊號';
 }
 document.querySelectorAll('[data-alert-view]').forEach(tab=>tab.addEventListener('click',()=>{alertView=tab.dataset.alertView;renderAlertHistory(currentAlertRows,document.getElementById('alerts-status')?.textContent||'');}));
 async function tryLoadServerAlerts(force=false) {
@@ -1448,6 +1499,8 @@ async function tryLoadServerAlerts(force=false) {
         const data=await res.json();if(!Array.isArray(data.alerts))return false;
         alertsServerMode=true;
         renderAlertHistory(data.alerts,`後端常駐監控 · 高成交量合格現貨交易對 · ${data.lastScanCount||0} 種已掃描 · ${data.lastScanAt?'最近掃描 '+new Date(data.lastScanAt).toLocaleString('zh-TW',{hour12:false}):'首次掃描中'}${data.scanning?' · 掃描中':''}${data.lastScanErrors?` · ${data.lastScanErrors} 項資料錯誤`:''}${data.lastScanError?` · ${data.lastScanError}`:''}`);
+        const pushNote=document.getElementById('push-status-note');
+        if(pushNote)fetch('/api/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{pushNote.textContent=h.webPushConfigured?'背景推播已設定：按「啟用背景手機推播」綁定此裝置。':'後端監控運作中，但 Web Push 尚未設定（VAPID 未配置），關閉 App 不會推播；開著頁面仍會顯示警示。';}).catch(()=>{pushNote.textContent='推播狀態無法確認。';});
         alertsLastLoaded=Date.now();return true;
     } catch { return false; }
 }
@@ -1491,60 +1544,170 @@ setInterval(()=>{if(document.hidden)return;if(localStorage.getItem('cpc_alert_no
 // Immediately load saved history; the server performs background scans independently when deployed.
 loadMarketAlerts(true);
 
-// ==================== Focused technical analysis UI (read-only; preserves alert engine) ====================
-const analysisState = { candles: [], symbol: 'BTCUSDT', interval: '1h', levels: [] };
-const analysisIntervalMs = { '5m':300000, '15m':900000, '1h':3600000, '4h':14400000, '1d':86400000 };
-function analysisFmtPrice(value) { return Number.isFinite(Number(value)) && Number(value)>0 ? Number(value).toLocaleString('en-US',{maximumFractionDigits:Number(value)<1?8:4}) : '無法確認'; }
-function analysisFmtTime(ms) { return Number.isFinite(ms) ? new Date(ms).toLocaleString('zh-TW',{hour12:false,timeZone:'UTC'})+' UTC' : '資料不足'; }
-function analysisCandle(c) { return {openTime:Number(c[0]),open:Number(c[1]),high:Number(c[2]),low:Number(c[3]),close:Number(c[4]),volume:Number(c[5]),closeTime:Number(c[6]),closed:Number(c[6])<Date.now()}; }
-async function fetchAnalysisCandles(symbol, interval, limit=220) {
-  const url=new URL('https://api.binance.com/api/v3/klines'); url.searchParams.set('symbol',symbol);url.searchParams.set('interval',interval);url.searchParams.set('limit',String(limit));
-  const response=await fetch(url,{cache:'no-store'}); if(!response.ok) throw new Error(`Binance K 線 API 回應 ${response.status}`);
-  const raw=await response.json(); if(!Array.isArray(raw)||raw.length<65) throw new Error('K 線數量不足，至少需要 65 根');
-  const now=Date.now(); return raw.filter(c=>Number(c[6])<now).map(analysisCandle);
+// ==================== Technical analysis: full indicators, multi-timeframe, clear verdict ====================
+const analysisState = { candles: [], symbol: 'BTCUSDT', interval: '1h', levels: [], ran: false };
+function analysisFmtPrice(v){v=Number(v);return Number.isFinite(v)&&v>0?v.toLocaleString('en-US',{maximumFractionDigits:v<1?8:2}):'—';}
+function analysisFmtTime(ms){return Number.isFinite(ms)?new Date(ms).toLocaleString('zh-TW',{hour12:false,timeZone:'Asia/Taipei'})+' 台北':'';}
+function analysisCandle(c){return{openTime:+c[0],open:+c[1],high:+c[2],low:+c[3],close:+c[4],volume:+c[5],closeTime:+c[6],quoteVolume:+c[7]};}
+async function fetchAnalysisCandles(symbol,interval,limit=260){
+  const url=new URL('https://api.binance.com/api/v3/klines');
+  url.searchParams.set('symbol',symbol);url.searchParams.set('interval',interval);url.searchParams.set('limit',String(limit));
+  const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw new Error(`Binance K 線回應 ${r.status}（幣種或週期可能不存在）`);
+  const raw=await r.json();if(!Array.isArray(raw)||raw.length<65)throw new Error('K 線不足 65 根，指標無法可靠計算');
+  const now=Date.now();return raw.filter(c=>+c[6]<now).map(analysisCandle);
 }
-function analysisEma(values, period) { const k=2/(period+1), out=[]; let v=values.slice(0,period).reduce((a,b)=>a+b,0)/period; for(let i=0;i<values.length;i++){if(i<period-1){out.push(NaN);continue;}if(i===period-1){out.push(v);continue;}v=values[i]*k+v*(1-k);out.push(v);}return out; }
-function analysisRsi(values, period=14) { if(values.length<=period)return NaN;let gain=0,loss=0;for(let i=1;i<=period;i++){const d=values[i]-values[i-1];gain+=Math.max(d,0);loss+=Math.max(-d,0);}gain/=period;loss/=period;for(let i=period+1;i<values.length;i++){const d=values[i]-values[i-1];gain=(gain*(period-1)+Math.max(d,0))/period;loss=(loss*(period-1)+Math.max(-d,0))/period;}return loss===0?100:100-100/(1+gain/loss); }
-function analysisSourceText(c, interval, basis) { return `${interval} · 開盤 ${analysisFmtTime(c.openTime)} · 收盤 ${analysisFmtTime(c.closeTime)} · O ${analysisFmtPrice(c.open)} / H ${analysisFmtPrice(c.high)} / L ${analysisFmtPrice(c.low)} / C ${analysisFmtPrice(c.close)} · ${basis} · ${c.closed?'已收盤':'尚未收盤'}`; }
-function renderAnalysisLevels(levels, symbol, interval) {
-  const root=document.getElementById('analysis-levels'); root.innerHTML='';
-  if(!levels.length){root.innerHTML='<p class="muted">資料不足，無法確認關鍵價位。</p>';return;}
-  for(const level of levels){const card=document.createElement('button');card.type='button';card.className='analysis-level';card.innerHTML=`<span class="level-name">${escapeHtml(level.name)}</span><strong>${analysisFmtPrice(level.price)}</strong><small>${escapeHtml(level.basis)}</small><small>${level.candle?`${interval} · ${analysisFmtTime(level.candle.openTime)}`:'無法確認來源 K 棒'}</small>`;card.addEventListener('click',()=>{const detail=document.getElementById('analysis-candle-source');detail.hidden=false;detail.innerHTML=`<strong>${escapeHtml(level.name)}｜${analysisFmtPrice(level.price)}</strong><p>${escapeHtml(level.reason)}</p><p>${escapeHtml(level.candle?analysisSourceText(level.candle,interval,level.basis):'資料不足，無法追溯單根 K 棒。')}</p><p>資料來源：Binance 公開 K 線 API。確認方式：僅使用已收盤 K 棒；後續驗證需等待新 K 線形成，本次不宣稱已獲後續確認。</p>`;});root.appendChild(card);}
+function emaArr(values,period){const k=2/(period+1),out=new Array(values.length).fill(NaN);let v=values.slice(0,period).reduce((a,b)=>a+b,0)/period;out[period-1]=v;for(let i=period;i<values.length;i++){v=values[i]*k+v*(1-k);out[i]=v;}return out;}
+function rsiVal(closes,period=14){if(closes.length<=period)return NaN;let g=0,l=0;for(let i=1;i<=period;i++){const d=closes[i]-closes[i-1];g+=Math.max(d,0);l+=Math.max(-d,0);}g/=period;l/=period;for(let i=period+1;i<closes.length;i++){const d=closes[i]-closes[i-1];g=(g*(period-1)+Math.max(d,0))/period;l=(l*(period-1)+Math.max(-d,0))/period;}return l===0?100:100-100/(1+g/l);}
+function atrVal(candles,period=14){const trs=candles.slice(-period).map((c,i,arr)=>{const prev=i?arr[i-1].close:candles[candles.length-period-1]?.close??c.open;return Math.max(c.high-c.low,Math.abs(c.high-prev),Math.abs(c.low-prev));});return trs.reduce((a,b)=>a+b,0)/trs.length;}
+function macdCalc(closes){const e12=emaArr(closes,12),e26=emaArr(closes,26);const line=closes.map((_,i)=>Number.isFinite(e12[i])&&Number.isFinite(e26[i])?e12[i]-e26[i]:NaN);const valid=line.filter(Number.isFinite);const sigValid=emaArr(valid,9);const signal=new Array(closes.length).fill(NaN);let j=0;line.forEach((v,i)=>{if(Number.isFinite(v)){signal[i]=sigValid[j++];}});const hist=line.map((v,i)=>Number.isFinite(v)&&Number.isFinite(signal[i])?v-signal[i]:NaN);return{line,signal,hist};}
+function bollinger(closes,period=20,mult=2){const slice=closes.slice(-period);const mid=slice.reduce((a,b)=>a+b,0)/period;const sd=Math.sqrt(slice.reduce((a,b)=>a+(b-mid)**2,0)/period);return{mid,upper:mid+mult*sd,lower:mid-mult*sd,sd};}
+function obvTrend(candles){let obv=0;const series=candles.map((c,i)=>{if(i)obv+=c.close>candles[i-1].close?c.volume:c.close<candles[i-1].close?-c.volume:0;return obv;});const a=series.at(-21)??series[0],b=series.at(-1);return{value:b,rising:b>a};}
+function vwapVal(candles){const slice=candles.slice(-50);let pv=0,v=0;slice.forEach(c=>{const tp=(c.high+c.low+c.close)/3;pv+=tp*c.volume;v+=c.volume;});return v?pv/v:NaN;}
+function swingStructure(candles){const s=candles.slice(-40);const highs=[],lows=[];for(let i=2;i<s.length-2;i++){if(s[i].high>s[i-1].high&&s[i].high>s[i-2].high&&s[i].high>=s[i+1].high&&s[i].high>=s[i+2].high)highs.push(s[i]);if(s[i].low<s[i-1].low&&s[i].low<s[i-2].low&&s[i].low<=s[i+1].low&&s[i].low<=s[i+2].low)lows.push(s[i]);}const hh=highs.length>=2&&highs.at(-1).high>highs.at(-2).high,hl=lows.length>=2&&lows.at(-1).low>lows.at(-2).low,lh=highs.length>=2&&highs.at(-1).high<highs.at(-2).high,ll=lows.length>=2&&lows.at(-1).low<lows.at(-2).low;return{highs,lows,hh,hl,lh,ll,label:hh&&hl?'高點墊高＋低點墊高（上升結構）':lh&&ll?'高點降低＋低點降低（下降結構）':'結構混合／盤整'};}
+function candlePattern(candles){const last=candles.at(-1),prev=candles.at(-2);const body=Math.abs(last.close-last.open),range=last.high-last.low||1e-12;const upper=last.high-Math.max(last.open,last.close),lower=Math.min(last.open,last.close)-last.low;const out=[];if(body/range<0.1)out.push('十字星：多空拉鋸，等下一根確認');if(lower>body*2&&upper<body&&last.close>last.open)out.push('錘子線：下影長，低檔有買盤承接');if(upper>body*2&&lower<body&&last.close<last.open)out.push('射擊之星：上影長，高檔賣壓出現');if(prev.close<prev.open&&last.close>last.open&&last.close>=prev.open&&last.open<=prev.close)out.push('多頭吞噬：陽線包住前根陰線');if(prev.close>prev.open&&last.close<last.open&&last.close<=prev.open&&last.open>=prev.close)out.push('空頭吞噬：陰線包住前根陽線');if(!out.length)out.push(last.close>last.open?'一般陽線，無明確反轉形態':'一般陰線，無明確反轉形態');return out;}
+function tfVerdict(candles){const closes=candles.map(c=>c.close),last=candles.at(-1);const e9=emaArr(closes,9).at(-1),e21=emaArr(closes,21).at(-1),rsi=rsiVal(closes);const m=macdCalc(closes),hist=m.hist.at(-1);let score=50;score+=last.close>e21?12:-12;score+=e9>e21?10:-10;score+=hist>0?10:-10;score+=rsi>=55?8:rsi<=45?-8:0;score=Math.max(0,Math.min(100,Math.round(score)));return{score,rsi,trend:score>=62?'偏多':score<=38?'偏空':'中性',price:last.close};}
+function indCard(name,value,verdict,tone,note){return `<article class="ind-card tone-${tone}"><small>${name}</small><strong>${value}</strong><span class="ind-verdict">${verdict}</span><p>${note}</p></article>`;}
+function renderAnalysisLevels(levels,interval,price){
+  const root=document.getElementById('analysis-levels');root.innerHTML='';
+  levels.forEach(level=>{
+    const card=document.createElement('button');card.type='button';card.className='analysis-level';
+    const dist=Number.isFinite(level.price)&&price?`距現價 ${formatPct((level.price-price)/price*100)}`:'';
+    card.innerHTML=`<span class="level-name">${escapeHtml(level.name)}</span><strong>${analysisFmtPrice(level.price)}</strong><small>${escapeHtml(level.basis)}${dist?' · '+dist:''}</small>`;
+    card.addEventListener('click',()=>{const d=document.getElementById('analysis-candle-source');d.hidden=false;d.innerHTML=`<strong>${escapeHtml(level.name)}｜${analysisFmtPrice(level.price)}</strong><p>${escapeHtml(level.reason)}</p><p>${level.candle?`${interval} K 棒開盤 ${analysisFmtTime(level.candle.openTime)} · O ${analysisFmtPrice(level.candle.open)} / H ${analysisFmtPrice(level.candle.high)} / L ${analysisFmtPrice(level.candle.low)} / C ${analysisFmtPrice(level.candle.close)}`:'由指標計算，無單根來源 K 棒。'}</p><p>來源：Binance 公開 K 線（僅已收盤）。</p>`;});
+    root.appendChild(card);
+  });
 }
-async function runTechnicalAnalysis() {
- const btn=document.getElementById('analysis-run'), status=document.getElementById('analysis-status-pill');btn.disabled=true;btn.textContent='分析中…';
- try {
-  const symbol=document.getElementById('analysis-symbol').value.trim().toUpperCase().replace('/','');const interval=document.getElementById('analysis-interval').value;
-  if(!/^[A-Z0-9]{5,20}$/.test(symbol))throw new Error('請輸入有效交易對，例如 BTCUSDT');
-  document.getElementById('analysis-symbol-title').textContent=symbol.replace(/USDT$/,'/USDT');
-  const candles=await fetchAnalysisCandles(symbol,interval);if(candles.length<60)throw new Error('已收盤 K 線不足，無法分析');
-  analysisState.candles=candles;analysisState.symbol=symbol;analysisState.interval=interval;
-  const closes=candles.map(c=>c.close), volumes=candles.map(c=>c.volume), last=candles.at(-1), prev=candles.at(-2), ema9=analysisEma(closes,9).at(-1),ema21=analysisEma(closes,21).at(-1),ema50=analysisEma(closes,50).at(-1),rsi=analysisRsi(closes), avgVol=volumes.slice(-21,-1).reduce((a,b)=>a+b,0)/20,rvol=avgVol?last.volume/avgVol:NaN;
-  const supportC=candles.slice(-61,-1).filter(c=>c.low<=Math.min(...candles.slice(-61,-1).map(x=>x.low))+Math.abs(last.close)*0.001).sort((a,b)=>b.openTime-a.openTime)[0];
-  const resistanceC=candles.slice(-61,-1).filter(c=>c.high>=Math.max(...candles.slice(-61,-1).map(x=>x.high))-Math.abs(last.close)*0.001).sort((a,b)=>b.openTime-a.openTime)[0];
-  const trend=last.close>ema21&&ema9>ema21?'偏多':last.close<ema21&&ema9<ema21?'偏空':'盤整／混合';
-  const upBreak=last.close>Math.max(...candles.slice(-21,-1).map(c=>c.high)), downBreak=last.close<Math.min(...candles.slice(-21,-1).map(c=>c.low));
-  const bullBar=last.close>last.open&&last.close>prev.high, bearBar=last.close<last.open&&last.close<prev.low;
-  const bullConfirmed=bullBar&&prev.close>prev.open&&prev.close>candles.at(-3).high, bearConfirmed=bearBar&&prev.close<prev.open&&prev.close<candles.at(-3).low;
-  let conclusion='觀望', confirm='尚未確認';if(bullConfirmed&&trend==='偏多'&&rsi>=45&&rsi<=70&&rvol>=1){conclusion='做多候選';confirm='兩根收盤 K 棒符合初步條件';}else if(bearConfirmed&&trend==='偏空'&&rsi>=30&&rsi<=55&&rvol>=1){conclusion='做空候選';confirm='兩根收盤 K 棒符合初步條件';}else if((bullBar||bearBar)&&trend!=='盤整／混合')confirm='等待後續 K 棒確認';
-  const levels=[{name:'目前價格',price:last.close,candle:last,basis:'最近一根已收盤 K 棒收盤價',reason:'使用所選週期最近一根已收盤 K 棒的收盤價。'},{name:'最近支撐參考',price:supportC?.low,candle:supportC,basis:'近 60 根已收盤 K 棒低點',reason:'近 60 根已收盤 K 棒中的最低價參考；不是保證有效支撐。'},{name:'最近壓力參考',price:resistanceC?.high,candle:resistanceC,basis:'近 60 根已收盤 K 棒高點',reason:'近 60 根已收盤 K 棒中的最高價參考；不是保證有效壓力。'},{name:'多頭突破確認參考',price:Math.max(...candles.slice(-21,-1).map(c=>c.high)),candle:candles.slice(-21,-1).reduce((a,b)=>b.high>a.high?b:a),basis:'前 20 根已收盤 K 棒最高價',reason:'收盤價需有效站上此前 20 根已收盤 K 棒高點，並由後續 K 棒確認。'},{name:'空頭跌破確認參考',price:Math.min(...candles.slice(-21,-1).map(c=>c.low)),candle:candles.slice(-21,-1).reduce((a,b)=>b.low<a.low?b:a),basis:'前 20 根已收盤 K 棒最低價',reason:'收盤價需有效跌破此前 20 根已收盤 K 棒低點，並由後續 K 棒確認。'},{name:'參考進場區',price:null,candle:null,basis:'目前無有效進場條件',reason:'未達完整確認條件，不提供推測進場價。'},{name:'停損參考價',price:null,candle:null,basis:'無有效訊號，不計算',reason:'需先有有效進場與明確結構失效點，才可計算停損。'},{name:'第一止盈目標',price:null,candle:null,basis:'無有效訊號，不計算',reason:'尚無確認進場與停損，無法可靠計算第一目標及風險報酬比。'},{name:'第二止盈目標',price:null,candle:null,basis:'無有效訊號，不計算',reason:'尚無確認進場與停損，無法可靠計算第二目標及風險報酬比。'},{name:'訊號失效價位',price:null,candle:null,basis:'無已確認訊號',reason:'沒有正式候選訊號及其結構條件，因此不虛構失效價。'}];
-  analysisState.levels=levels;renderAnalysisLevels(levels,symbol,interval);
-  document.getElementById('analysis-updated').textContent=`分析時間 ${new Date().toLocaleString('zh-TW',{hour12:false})} · K 棒時間皆以 UTC 標示`;
-  document.getElementById('analysis-level-updated').textContent=`資料截止 ${analysisFmtTime(last.closeTime)}`;
-  document.getElementById('analysis-price').textContent=analysisFmtPrice(last.close);document.getElementById('analysis-trend').textContent=trend;document.getElementById('analysis-confirm').textContent=confirm;document.getElementById('analysis-score').textContent=`${[trend!=='盤整／混合',rsi>=50, rvol>=1,upBreak||downBreak].filter(Boolean).length}/4 輔助條件`;
-  status.textContent=conclusion;status.className='analysis-status '+(conclusion==='做多候選'?'long':conclusion==='做空候選'?'short':'neutral');
-  document.getElementById('analysis-reasons').innerHTML=[`趨勢：${trend}；收盤價 ${last.close>ema21?'在':'不在'} EMA21 上方。`,`RSI(14) ${Number.isFinite(rsi)?rsi.toFixed(1):'資料不足'}；${rsi>70?'偏超買':rsi<30?'偏超賣':rsi>=50?'中軸上方':'中軸下方'}。`,`相對成交量 RVOL ${Number.isFinite(rvol)?rvol.toFixed(2)+'×':'資料不足'}（對比前 20 根已收盤 K 棒平均）。`,`結構：${upBreak?'收盤突破前 20 根高點':downBreak?'收盤跌破前 20 根低點':'尚未突破前 20 根高低區間'}。`].map(x=>`<li>${x}</li>`).join('');
-  document.getElementById('analysis-risk-note').textContent=`風險提醒：${conclusion==='觀望'?'目前不符合此頁的初步候選條件，避免追價。':'候選不等於已執行交易；進場前仍需確認流動性、停損距離與風險報酬比。'} 此頁的簡化條件不取代原有背景告警引擎。`;
-  document.getElementById('detail-pattern').textContent=`最近已收盤 K 棒：${last.close>last.open?'收漲':'收跌'}；目前沒有經過人工或回測驗證的完整頭肩、雙頂底、三角形等形態辨識，故不標記為有效形態。突破狀態：${upBreak?'向上突破前 20 根高點':downBreak?'向下跌破前 20 根低點':'區間內'}。`;
-  document.getElementById('detail-smc').textContent=`結構參考高點 ${analysisFmtPrice(Math.max(...candles.slice(-21,-1).map(c=>c.high)))}、低點 ${analysisFmtPrice(Math.min(...candles.slice(-21,-1).map(c=>c.low)))}。此簡化版僅追蹤區間突破，未確認的 BOS/CHoCH、Order Block、FVG、EQH/EQL 及流動性掃蕩不會冒稱成立。`;
-  document.getElementById('detail-volume').textContent=`最近已收盤 K 棒成交量 ${last.volume.toLocaleString()}；RVOL ${Number.isFinite(rvol)?rvol.toFixed(2)+'×':'資料不足'}（最近一根除以前 20 根平均）。此資料源為 Binance K 線成交量，OBV/VWAP 尚未在此分析面板計算。`;
-  document.getElementById('detail-indicators').textContent=`RSI(14)：${rsi.toFixed(2)}。EMA9 ${analysisFmtPrice(ema9)}、EMA21 ${analysisFmtPrice(ema21)}、EMA50 ${analysisFmtPrice(ema50)}。${ema9>ema21?'EMA9 高於 EMA21': 'EMA9 未高於 EMA21'}。此面板未計算 MACD 交叉及背離，避免在沒有完整計算時宣稱訊號成立。`;
-  document.getElementById('detail-timeframes').textContent='本次僅分析所選週期 '+interval+'。4H、1D、1H、15m 的跨週期一致性尚未取得並比較，故標示資料不足，不推斷週期共振。';
-  document.getElementById('detail-conditions').innerHTML=`<ul><li>已收盤 K 線資料：成立（${candles.length} 根）。</li><li>EMA 趨勢：${trend==='盤整／混合'?'等待確認':'輔助證據'}。</li><li>RSI：${Number.isFinite(rsi)?'成立（已計算）':'資料不足'}。</li><li>成交量：${Number.isFinite(rvol)?'成立（RVOL 已計算）':'資料不足'}。</li><li>連續兩根收盤確認：${bullConfirmed||bearConfirmed?'符合此頁簡化條件':'不成立／等待確認'}。</li><li>完整 SMC、MACD、形態及風險報酬比：資料不足，不視為正式交易訊號。</li></ul>`;
-  document.getElementById('detail-risk').textContent='假突破風險：單次突破不代表延續；本面板不自動設定停損／止盈，因為未建立經驗證的交易結構。所有 K 棒時間明確使用 UTC。最新尚未收盤 K 棒已排除。';
- } catch(error){status.textContent='資料不足';status.className='analysis-status neutral';document.getElementById('analysis-risk-note').textContent=`無法完成分析：${error.message||'未知錯誤'}。不會使用假數據填補。`;document.getElementById('analysis-updated').textContent='資料更新失敗';document.getElementById('analysis-levels').innerHTML='<p class="muted">資料不足，無法確認關鍵價位。</p>';}
- finally{btn.disabled=false;btn.textContent='開始分析';}
+async function runTechnicalAnalysis(){
+  const btn=document.getElementById('analysis-run'),status=document.getElementById('analysis-status-pill');
+  if(btn.disabled)return;btn.disabled=true;btn.textContent='分析中…';
+  try{
+    const symbol=document.getElementById('analysis-symbol').value.trim().toUpperCase().replace('/','');
+    const interval=document.getElementById('analysis-interval').value;
+    if(!/^[A-Z0-9]{5,20}$/.test(symbol))throw new Error('請輸入有效交易對，例如 BTCUSDT');
+    document.getElementById('analysis-symbol-title').textContent=symbol.replace(/USDT$/,'/USDT');
+    const [candles,mtfRaw]=await Promise.all([
+      fetchAnalysisCandles(symbol,interval),
+      Promise.allSettled(['15m','1h','4h','1d'].map(tf=>fetchAnalysisCandles(symbol,tf,180)))
+    ]);
+    if(candles.length<60)throw new Error('已收盤 K 線不足');
+    analysisState.candles=candles;analysisState.symbol=symbol;analysisState.interval=interval;analysisState.ran=true;
+    const closes=candles.map(c=>c.close),volumes=candles.map(c=>c.volume),last=candles.at(-1),prev=candles.at(-2);
+    const ema9=emaArr(closes,9).at(-1),ema21=emaArr(closes,21).at(-1),ema50=emaArr(closes,50).at(-1),ema200=emaArr(closes,200).at(-1);
+    const rsi=rsiVal(closes),macd=macdCalc(closes),mLine=macd.line.at(-1),mSig=macd.signal.at(-1),mHist=macd.hist.at(-1),mHistPrev=macd.hist.at(-2);
+    const atr=atrVal(candles),atrPct=atr/last.close*100,bb=bollinger(closes),pctB=(last.close-bb.lower)/(bb.upper-bb.lower)*100;
+    const avgVol=volumes.slice(-21,-1).reduce((a,b)=>a+b,0)/20,rvol=avgVol?last.volume/avgVol:NaN;
+    const obv=obvTrend(candles),vwap=vwapVal(candles),swing=swingStructure(candles),patterns=candlePattern(candles);
+    const range20=candles.slice(-21,-1),hi20=Math.max(...range20.map(c=>c.high)),lo20=Math.min(...range20.map(c=>c.low));
+    const supportC=candles.slice(-61,-1).reduce((a,b)=>b.low<a.low?b:a),resistC=candles.slice(-61,-1).reduce((a,b)=>b.high>a.high?b:a);
+    const upBreak=last.close>hi20,downBreak=last.close<lo20;
+    const trend=last.close>ema21&&ema9>ema21?'偏多':last.close<ema21&&ema9<ema21?'偏空':'盤整／混合';
+    // score 0-100
+    let score=50;const parts=[];
+    const add=(label,pts)=>{score+=pts;parts.push(`${label} ${pts>=0?'+':''}${pts}`);};
+    add('價 vs EMA21',last.close>ema21?10:-10);add('EMA9/21',ema9>ema21?8:-8);
+    add('MACD 柱',mHist>0?8:-8);add('MACD 動能',mHist>mHistPrev?4:-4);
+    add('RSI',rsi>=55&&rsi<=70?6:rsi>70?-4:rsi<=45&&rsi>=30?-6:rsi<30?4:0);
+    add('結構',swing.hh&&swing.hl?8:swing.lh&&swing.ll?-8:0);
+    add('突破',upBreak?8:downBreak?-8:0);add('量能方向',rvol>=1.3?(last.close>last.open?5:-5):0);
+    add('VWAP',last.close>vwap?4:-4);add('OBV',obv.rising?3:-3);
+    score=Math.max(0,Math.min(100,Math.round(score)));
+    const bullBar=last.close>last.open&&last.close>prev.high,bearBar=last.close<last.open&&last.close<prev.low;
+    let conclusion='觀望',confirm='等待確認';
+    if(score>=68&&trend==='偏多'){conclusion='做多候選';confirm=bullBar?'動能確認中':'趨勢偏多，等回踩／突破確認';}
+    else if(score<=32&&trend==='偏空'){conclusion='做空候選';confirm=bearBar?'動能確認中':'趨勢偏空，等反彈／跌破確認';}
+    else if(score>=58)confirm='偏多但未達候選門檻';
+    else if(score<=42)confirm='偏空但未達候選門檻';
+    // plan levels always numeric
+    const longStop=Math.min(lo20,last.close-1.5*atr),shortStop=Math.max(hi20,last.close+1.5*atr);
+    const isLong=conclusion==='做多候選',isShort=conclusion==='做空候選';
+    const entry=isLong?last.close:isShort?last.close:null;
+    const stop=isLong?longStop:isShort?shortStop:null;
+    const risk=entry&&stop?Math.abs(entry-stop):null;
+    const tp1=entry?(isLong?entry+1.5*risk:entry-1.5*risk):null,tp2=entry?(isLong?entry+2.5*risk:entry-2.5*risk):null;
+    const levels=[
+      {name:'目前價格',price:last.close,candle:last,basis:`${interval} 最近已收盤 K 棒`,reason:'最近一根已收盤 K 棒收盤價。'},
+      {name:'支撐（近60根低點）',price:supportC.low,candle:supportC,basis:'近 60 根最低',reason:'跌破且收盤站不回，支撐失效。'},
+      {name:'壓力（近60根高點）',price:resistC.high,candle:resistC,basis:'近 60 根最高',reason:'突破需收盤站上＋量能配合。'},
+      {name:'突破觸發（前20高）',price:hi20,candle:range20.reduce((a,b)=>b.high>a.high?b:a),basis:'收盤站上才算突破',reason:'未站上前不追價。'},
+      {name:'跌破觸發（前20低）',price:lo20,candle:range20.reduce((a,b)=>b.low<a.low?b:a),basis:'收盤跌破才算轉弱',reason:'未跌破前不追空。'},
+      entry?{name:'參考進場',price:entry,candle:last,basis:conclusion,reason:'候選訊號參考價，非保證成交。'}
+           :{name:'進場觸發價',price:score>=50?hi20:lo20,candle:null,basis:'觀望：等觸發才考慮',reason:score>=50?'收盤突破前20高＋RVOL≥1.3 才評估做多。':'收盤跌破前20低＋RVOL≥1.3 才評估做空。'},
+      {name:isLong||!isShort?'多單停損參考':'空單停損參考',price:isShort?shortStop:longStop,candle:null,basis:'結構低點／1.5×ATR 取保守',reason:'停損距離決定倉位，不要先決定倉位。'},
+      {name:'止盈一（1.5R）',price:tp1??(score>=50?last.close+1.5*Math.abs(last.close-longStop):last.close-1.5*Math.abs(shortStop-last.close)),candle:null,basis:entry?'風險報酬 1.5 倍':'以觸發情境估算',reason:'到價先減倉，不貪全段。'},
+      {name:'止盈二（2.5R）',price:tp2??(score>=50?last.close+2.5*Math.abs(last.close-longStop):last.close-2.5*Math.abs(shortStop-last.close)),candle:null,basis:entry?'風險報酬 2.5 倍':'以觸發情境估算',reason:'移動停損保護剩餘倉位。'},
+    ];
+    analysisState.levels=levels;renderAnalysisLevels(levels,interval,last.close);
+    document.getElementById('analysis-updated').textContent=`${interval} · 資料截止 ${analysisFmtTime(last.closeTime)} · 來源 Binance 已收盤 K 線 ${candles.length} 根`;
+    document.getElementById('analysis-level-updated').textContent=`更新 ${formatUpdatedTime()}`;
+    document.getElementById('analysis-price').textContent=analysisFmtPrice(last.close);
+    document.getElementById('analysis-trend').textContent=trend;
+    document.getElementById('analysis-confirm').textContent=confirm;
+    document.getElementById('analysis-score').textContent=`${score} / 100`;
+    const scoreNum=document.getElementById('analysis-score-num');if(scoreNum)scoreNum.textContent=score;
+    const fill=document.getElementById('analysis-score-fill');if(fill){fill.style.width=score+'%';fill.className=score>=58?'fill-up':score<=42?'fill-down':'fill-mid';}
+    status.textContent=conclusion;status.className='analysis-status '+(isLong?'long':isShort?'short':'neutral');
+    // sparkline
+    const spark=document.getElementById('analysis-spark');
+    if(spark){const pts=closes.slice(-60),min=Math.min(...pts),max=Math.max(...pts),range=(max-min)||1;
+      const coords=pts.map((v,i)=>`${(i/(pts.length-1)*100).toFixed(1)},${(34-(v-min)/range*30).toFixed(1)}`).join(' ');
+      spark.innerHTML=`<svg viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><polyline points="${coords}" fill="none" stroke="${pts.at(-1)>=pts[0]?'#3dd68c':'#f07178'}" stroke-width="1.6"/></svg><span>近 60 根 ${interval} 收盤 · 低 ${analysisFmtPrice(min)} · 高 ${analysisFmtPrice(max)}</span>`;}
+    // indicator cards
+    const tone=v=>v>0?'up':v<0?'down':'mid';
+    document.getElementById('analysis-indicators').innerHTML=[
+      indCard('趨勢 EMA',`9 ${analysisFmtPrice(ema9)}`,ema9>ema21?'快線在上 · 偏多':'快線在下 · 偏空',tone(ema9-ema21),`EMA21 ${analysisFmtPrice(ema21)} · EMA50 ${analysisFmtPrice(ema50)}${Number.isFinite(ema200)?' · EMA200 '+analysisFmtPrice(ema200):' · EMA200 根數不足'}`),
+      indCard('MACD(12,26,9)',mHist.toFixed(4),mHist>0?(mHist>mHistPrev?'柱正且擴大 · 多方動能':'柱正但收斂 · 動能減弱'):(mHist<mHistPrev?'柱負且擴大 · 空方動能':'柱負但收斂 · 跌勢減弱'),tone(mHist),`DIF ${mLine.toFixed(4)} · DEA ${mSig.toFixed(4)}`),
+      indCard('RSI(14)',rsi.toFixed(1),rsi>70?'超買，追多風險高':rsi<30?'超賣，追空風險高':rsi>=55?'偏多區間':rsi<=45?'偏空區間':'中性',rsi>70||rsi<30?'warn':tone(rsi-50),'70 以上超買、30 以下超賣，不單獨下單'),
+      indCard('布林通道 %B',pctB.toFixed(0)+'%',pctB>100?'突破上軌，短線過熱':pctB<0?'跌破下軌，短線超跌':pctB>=50?'通道上半部':'通道下半部',pctB>100||pctB<0?'warn':'mid',`上 ${analysisFmtPrice(bb.upper)} · 中 ${analysisFmtPrice(bb.mid)} · 下 ${analysisFmtPrice(bb.lower)}`),
+      indCard('ATR 波動',atrPct.toFixed(2)+'%',atrPct>3?'波動大，縮小倉位':atrPct<0.8?'波動小，可能盤整':'波動正常',atrPct>3?'warn':'mid',`ATR ${analysisFmtPrice(atr)} · 停損至少留 1.5×ATR`),
+      indCard('量能 RVOL',Number.isFinite(rvol)?rvol.toFixed(2)+'×':'—',rvol>=1.8?'爆量，方向可信度高':rvol>=1.3?'放量':rvol<0.7?'量縮，突破易假':'量能正常',rvol>=1.3?'up':'mid','最近一根 ÷ 前 20 根平均成交量'),
+      indCard('VWAP(50)',analysisFmtPrice(vwap),last.close>vwap?'價在均價上方 · 買方占優':'價在均價下方 · 賣方占優',tone(last.close-vwap),'近 50 根成交量加權均價'),
+      indCard('OBV 能量潮',obv.rising?'上升':'下降',obv.rising?'資金流偏流入':'資金流偏流出',tone(obv.rising?1:-1),'近 20 根 OBV 方向'),
+      indCard('結構',swing.hh&&swing.hl?'上升':swing.lh&&swing.ll?'下降':'盤整',swing.label,swing.hh&&swing.hl?'up':swing.lh&&swing.ll?'down':'mid',`波段高 ${swing.highs.length} 個 · 波段低 ${swing.lows.length} 個`),
+      indCard('K 棒形態',patterns[0].split('：')[0],patterns.join('；'),'mid','以最近兩根已收盤 K 棒判讀'),
+    ].join('');
+    // multi-timeframe
+    const tfNames=['15m','1h','4h','1d'];
+    const mtf=mtfRaw.map((r,i)=>r.status==='fulfilled'?{tf:tfNames[i],...tfVerdict(r.value)}:{tf:tfNames[i],error:true});
+    document.getElementById('analysis-mtf').innerHTML=mtf.map(m=>m.error
+      ?`<article class="mtf-card"><small>${m.tf}</small><strong>取不到</strong><span>API 無回應，稍後重試</span></article>`
+      :`<article class="mtf-card tone-${m.score>=58?'up':m.score<=42?'down':'mid'}"><small>${m.tf}</small><strong>${m.trend} ${m.score}</strong><span>RSI ${m.rsi.toFixed(0)} · ${analysisFmtPrice(m.price)}</span></article>`).join('');
+    const agree=mtf.filter(m=>!m.error&&(score>=58?m.score>=58:score<=42?m.score<=42:m.score>42&&m.score<58)).length;
+    document.getElementById('analysis-reasons').innerHTML=[
+      `評分 ${score}/100（${parts.join('、')}）。`,
+      `趨勢 ${trend}，結構：${swing.label}。`,
+      `多週期 ${agree}/${mtf.filter(m=>!m.error).length} 個與主方向一致${agree>=3?'，共振較強':'，共振不足，保守'}。`,
+      upBreak?'已收盤突破前 20 根高點。':downBreak?'已收盤跌破前 20 根低點。':`區間內：突破 ${analysisFmtPrice(hi20)} 轉強、跌破 ${analysisFmtPrice(lo20)} 轉弱。`,
+      `量能 RVOL ${rvol.toFixed(2)}×，${rvol>=1.3?'放量配合':'量能未放大，訊號打折'}。`,
+    ].map(x=>`<li>${escapeHtml(x)}</li>`).join('');
+    document.getElementById('analysis-risk-note').textContent=entry
+      ?`風險：進場 ${analysisFmtPrice(entry)}、停損 ${analysisFmtPrice(stop)}（距離 ${Math.abs((entry-stop)/entry*100).toFixed(2)}%）、止盈一 ${analysisFmtPrice(tp1)}、止盈二 ${analysisFmtPrice(tp2)}。先算倉位再下單。`
+      :`風險：目前觀望。等收盤${score>=50?'突破 '+analysisFmtPrice(hi20):'跌破 '+analysisFmtPrice(lo20)} 且 RVOL≥1.3 再評估，不追價。`;
+    document.getElementById('detail-pattern').textContent=`${patterns.join('；')}。結構：${swing.label}。`;
+    document.getElementById('detail-smc').textContent=`波段高點 ${swing.highs.slice(-3).map(c=>analysisFmtPrice(c.high)).join('、')||'不足'}；波段低點 ${swing.lows.slice(-3).map(c=>analysisFmtPrice(c.low)).join('、')||'不足'}。突破觸發 ${analysisFmtPrice(hi20)}、跌破觸發 ${analysisFmtPrice(lo20)}（收盤確認，不用影線）。`;
+    document.getElementById('detail-volume').textContent=`RVOL ${rvol.toFixed(2)}×（最近一根成交量 ${last.volume.toLocaleString()}，前 20 根平均 ${avgVol.toLocaleString(undefined,{maximumFractionDigits:0})}）。OBV 近 20 根${obv.rising?'上升，資金偏流入':'下降，資金偏流出'}。VWAP(50) ${analysisFmtPrice(vwap)}，現價${last.close>vwap?'在上方':'在下方'}。`;
+    document.getElementById('detail-indicators').textContent=`RSI(14) ${rsi.toFixed(2)}。MACD DIF ${mLine.toFixed(4)}、DEA ${mSig.toFixed(4)}、柱 ${mHist.toFixed(4)}（前根 ${mHistPrev.toFixed(4)}）。EMA9 ${analysisFmtPrice(ema9)}、EMA21 ${analysisFmtPrice(ema21)}、EMA50 ${analysisFmtPrice(ema50)}。布林上 ${analysisFmtPrice(bb.upper)}、中 ${analysisFmtPrice(bb.mid)}、下 ${analysisFmtPrice(bb.lower)}，%B ${pctB.toFixed(1)}%。ATR ${analysisFmtPrice(atr)}（${atrPct.toFixed(2)}%）。`;
+    document.getElementById('detail-timeframes').textContent=mtf.map(m=>m.error?`${m.tf} 取不到資料`:`${m.tf} ${m.trend}（評分 ${m.score}、RSI ${m.rsi.toFixed(1)}）`).join('；')+`。與主週期 ${interval} 方向一致 ${agree} 個。`;
+    document.getElementById('detail-conditions').innerHTML=`<ul>${parts.map(x=>`<li>${escapeHtml(x)}</li>`).join('')}<li>候選門檻：評分 ≥68 偏多候選、≤32 偏空候選，其餘觀望。</li></ul>`;
+    document.getElementById('detail-risk').textContent=`假突破風險：影線突破不算，收盤站穩＋RVOL≥1.3 才確認。波動 ATR ${atrPct.toFixed(2)}%，停損距離建議至少 1.5×ATR＝${analysisFmtPrice(1.5*atr)}。RSI ${rsi.toFixed(1)}${rsi>70?' 已超買，避免追多':rsi<30?' 已超賣，避免追空':''}。`;
+  }catch(error){
+    status.textContent='取不到資料';status.className='analysis-status neutral';
+    document.getElementById('analysis-updated').textContent='更新失敗：'+(error.message||'未知錯誤');
+    document.getElementById('analysis-risk-note').textContent=`無法完成分析：${error.message||'未知錯誤'}。不使用假數據；請確認幣種存在於 Binance 現貨後重試。`;
+    document.getElementById('analysis-indicators').innerHTML='<p class="muted">資料取不到，指標無法計算（原因見上方）。</p>';
+    document.getElementById('analysis-mtf').innerHTML='<p class="muted">多週期資料取不到。</p>';
+  }finally{btn.disabled=false;btn.textContent='開始分析';}
 }
 document.getElementById('analysis-run')?.addEventListener('click',runTechnicalAnalysis);
 document.getElementById('analysis-symbol')?.addEventListener('keydown',e=>{if(e.key==='Enter')runTechnicalAnalysis();});
-document.querySelector('[data-feature-tab="analysis"]')?.addEventListener('click',()=>{if(!analysisState.candles.length)runTechnicalAnalysis();});
+document.getElementById('analysis-interval')?.addEventListener('change',runTechnicalAnalysis);
+document.querySelector('[data-feature-tab="analysis"]')?.addEventListener('click',()=>{if(!analysisState.ran)runTechnicalAnalysis();});
+(function initQuickSymbols(){
+  const wrap=document.getElementById('quick-symbols');if(!wrap)return;
+  ['BTC','ETH','SOL','BNB','XRP','DOGE','PEPE','SUI'].forEach(sym=>{
+    const b=document.createElement('button');b.type='button';b.className='quick-chip';b.textContent=sym;
+    b.addEventListener('click',()=>{document.getElementById('analysis-symbol').value=sym+'USDT';runTechnicalAnalysis();});
+    wrap.appendChild(b);
+  });
+})();
+// 首頁預設就是分析頁，自動跑一次，不留空白
+runTechnicalAnalysis();

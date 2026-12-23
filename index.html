@@ -21,8 +21,7 @@
             <div class="brand">
                 <img class="brand-icon-img" src="./icon.png" alt="" width="28" height="28">
                 <div>
-                    <h1>Crypto Price Checker</h1>
-                    
+                    <h1>Crypto Price Checker</h1><div class="version-badge" title="push 最新版本時間">最新版本 2026-12-23 16:53</div>
                 </div>
             </div>
             <div class="header-actions">
@@ -36,6 +35,12 @@
             </div>
         </header>
 
+        <section class="overview-strip" aria-label="市場速覽">
+            <div class="ov-card"><small>BTC</small><strong id="ov-btc">—</strong><span id="ov-btc-chg">24h —</span></div>
+            <div class="ov-card"><small>ETH</small><strong id="ov-eth">—</strong><span id="ov-eth-chg">24h —</span></div>
+            <div class="ov-card"><small>恐慌貪婪</small><strong id="ov-fg">—</strong><span id="ov-fg-label">Alternative.me</span></div>
+            <div class="ov-card"><small>近 1 小時警示</small><strong id="ov-alerts">—</strong><span id="ov-alerts-note">後端監控</span></div>
+        </section>
         <nav class="feature-tabs" role="tablist" aria-label="功能切換">
             <button type="button" class="feature-tab" data-feature-tab="analysis" role="tab" aria-selected="false">多空分析</button>
             <button type="button" class="feature-tab active" data-feature-tab="alerts" role="tab" aria-selected="true">異常警示</button>
@@ -57,6 +62,7 @@
             </div>
             <div class="alert-toolbar"><span id="alerts-status" class="market-status" role="status" aria-live="polite">載入歷史警示並連接監控服務…</span><button type="button" id="alerts-notify-btn" class="market-refresh-btn">啟用背景手機推播</button></div>
             <div class="alert-subtabs" role="tablist" aria-label="告警檢視"><button type="button" class="alert-subtab active" data-alert-view="recent" role="tab" aria-selected="true">近 1 小時告警</button><button type="button" class="alert-subtab" data-alert-view="history" role="tab" aria-selected="false">歷史告警</button><span id="alert-view-count" class="alert-view-count"></span></div>
+            <div id="alerts-summary" class="alerts-summary">載入監控狀態…</div>
             <div id="alerts-list" class="alerts-list"><div class="muted">載入歷史警示中；後端部署完成後會持續監控並推播。</div></div>
             <div class="alert-legend">
                 <strong>訊號速讀</strong>
@@ -75,7 +81,7 @@
                 <li><b>ATR(14)：</b>14 代表最近 14 根 K 線，取平均真實波動幅度；數值越大代表該幣在這個週期通常波動越大，不代表漲或跌。</li>
                 <li><b>定投均價跨零：</b>比較現價與按日／週／月固定投入所形成的歷史平均成本；差值負轉正代表現價由均價下方穿至上方，正轉負則相反。這是成本位置變化，不等同趨勢反轉。</li>
             </ul></details>
-            <p class="field-help">關閉 App 後仍要監控，需依 DEPLOY.md 部署後端＋HTTPS 推播。</p>
+            <p class="field-help" id="push-status-note">背景推播狀態確認中…</p>
         </section>
 
         <section class="feature-panel analysis-panel" data-feature-panel="analysis" role="tabpanel" aria-label="加密貨幣多空分析">
@@ -85,32 +91,37 @@
                     <label>主要週期<select id="analysis-interval"><option value="15m">15m</option><option value="1h" selected>1H</option><option value="4h">4H</option><option value="1d">1D</option></select></label>
                     <button type="button" id="analysis-run" class="btn-primary">開始分析</button>
                 </div>
-                <div class="analysis-summary-head"><div><span class="eyebrow">最終分析結果</span><h2 id="analysis-symbol-title">BTC/USDT</h2><p id="analysis-updated" class="muted">尚未取得市場資料</p></div><div id="analysis-status-pill" class="analysis-status neutral">等待分析</div></div>
-                <div class="analysis-summary-grid"><div><small>目前價格</small><strong id="analysis-price">資料不足</strong></div><div><small>主要趨勢</small><strong id="analysis-trend">無法判定</strong></div><div><small>訊號確認</small><strong id="analysis-confirm">尚未確認</strong></div><div><small>條件符合度</small><strong id="analysis-score">—</strong></div></div>
-                <h3>主要判斷依據</h3><ul id="analysis-reasons" class="analysis-reasons"><li>請開始分析以取得真實 Binance K 線資料。</li></ul>
-                <p id="analysis-risk-note" class="analysis-risk-note">風險提醒：資料取得前不提供進場判斷。</p>
+                <div class="analysis-summary-head"><div><span class="eyebrow">最終分析結果</span><h2 id="analysis-symbol-title">BTC/USDT</h2><p id="analysis-updated" class="muted">自動分析 BTC/USDT 中…</p></div><div id="analysis-status-pill" class="analysis-status neutral">等待分析</div></div>
+                <div class="quick-symbols" aria-label="快速選幣">${''}</div>
+                <div id="analysis-spark" class="analysis-spark" aria-label="近 60 根收盤走勢"></div>
+                <div class="score-wrap"><div class="score-head"><span>多空評分（0 空 — 100 多）</span><strong id="analysis-score-num">—</strong></div><div class="score-bar"><i id="analysis-score-fill"></i></div><div class="score-scale"><span>偏空</span><span>中性 50</span><span>偏多</span></div></div>
+                <div class="analysis-summary-grid"><div><small>目前價格</small><strong id="analysis-price">分析中…</strong></div><div><small>主要趨勢</small><strong id="analysis-trend">分析中…</strong></div><div><small>訊號確認</small><strong id="analysis-confirm">分析中…</strong></div><div><small>條件符合度</small><strong id="analysis-score">—</strong></div></div>
+                <h3>指標一覽（數值＋判讀）</h3><div id="analysis-indicators" class="indicator-grid"><p class="muted">分析後顯示趨勢、MACD、RSI、布林、ATR、量能、VWAP、OBV。</p></div>
+                <h3>多週期一致性</h3><div id="analysis-mtf" class="mtf-grid"><p class="muted">分析後顯示 15m／1H／4H／1D。</p></div>
+                <h3>主要判斷依據</h3><ul id="analysis-reasons" class="analysis-reasons"><li>載入 Binance K 線中…</li></ul>
+                <p id="analysis-risk-note" class="analysis-risk-note">風險提醒：分析完成前不提供進場判斷。</p>
             </section>
-            <section class="card key-levels-card"><div class="section-heading"><div><h2 class="section-title">關鍵價位</h2><p class="section-hint">所有價位只根據已收盤 K 線計算；點擊價位可查看來源 K 棒。</p></div><span id="analysis-level-updated" class="muted">資料不足</span></div><div id="analysis-levels" class="analysis-levels"><p class="muted">尚無可確認價位。</p></div><div id="analysis-candle-source" class="analysis-source-detail" hidden></div></section>
-            <section class="analysis-details"><h2 class="section-title">詳細技術分析</h2><p class="section-hint">預設收合；展開查看分析依據。此頁不會取代原有歷史告警與背景推播。</p>
-                <details class="analysis-detail"><summary>A. 形態學分析</summary><div id="detail-pattern" class="analysis-detail-body">資料不足</div></details>
-                <details class="analysis-detail"><summary>B. SMC 結構</summary><div id="detail-smc" class="analysis-detail-body">資料不足</div></details>
-                <details class="analysis-detail"><summary>C. 成交量分析</summary><div id="detail-volume" class="analysis-detail-body">資料不足</div></details>
-                <details class="analysis-detail"><summary>D. RSI、MACD 與 EMA</summary><div id="detail-indicators" class="analysis-detail-body">資料不足</div></details>
-                <details class="analysis-detail"><summary>E. 多週期分析</summary><div id="detail-timeframes" class="analysis-detail-body">資料不足</div></details>
-                <details class="analysis-detail"><summary>F. 多空條件檢查</summary><div id="detail-conditions" class="analysis-detail-body">資料不足</div></details>
-                <details class="analysis-detail"><summary>G. 風險與訊號失效分析</summary><div id="detail-risk" class="analysis-detail-body">資料不足</div></details>
+            <section class="card key-levels-card"><div class="section-heading"><div><h2 class="section-title">關鍵價位</h2><p class="section-hint">所有價位只根據已收盤 K 線計算；點擊價位可查看來源 K 棒。</p></div><span id="analysis-level-updated" class="muted">分析中…</span></div><div id="analysis-levels" class="analysis-levels"><p class="muted">計算支撐／壓力中…</p></div><div id="analysis-candle-source" class="analysis-source-detail" hidden></div></section>
+            <section class="analysis-details"><h2 class="section-title">詳細技術分析</h2><p class="section-hint">展開看形態、結構、量能、指標、多週期、條件與風險細節。</p>
+                <details class="analysis-detail"><summary>A. 形態學分析</summary><div id="detail-pattern" class="analysis-detail-body">分析後顯示</div></details>
+                <details class="analysis-detail"><summary>B. SMC 結構</summary><div id="detail-smc" class="analysis-detail-body">分析後顯示</div></details>
+                <details class="analysis-detail"><summary>C. 成交量分析</summary><div id="detail-volume" class="analysis-detail-body">分析後顯示</div></details>
+                <details class="analysis-detail"><summary>D. RSI、MACD 與 EMA</summary><div id="detail-indicators" class="analysis-detail-body">分析後顯示</div></details>
+                <details class="analysis-detail"><summary>E. 多週期分析</summary><div id="detail-timeframes" class="analysis-detail-body">分析後顯示</div></details>
+                <details class="analysis-detail"><summary>F. 多空條件檢查</summary><div id="detail-conditions" class="analysis-detail-body">分析後顯示</div></details>
+                <details class="analysis-detail"><summary>G. 風險與訊號失效分析</summary><div id="detail-risk" class="analysis-detail-body">分析後顯示</div></details>
             </section>
         </section>
 
         <section class="card live-prices feature-panel" data-feature-panel="live" role="tabpanel" hidden>
             <div class="section-heading">
                 <h2 class="section-title">即時報價</h2>
-                <span id="last-updated" class="last-updated">尚未更新</span>
+                <span id="last-updated" class="last-updated">尚未更新 · 來源 Binance Spot</span>
             </div>
             <div class="price-table-wrap">
-                <table class="price-table" aria-label="幣種名稱與 Binance 即時價格">
+                <table class="price-table" aria-label="幣種即時價格與 24 小時漲跌"><thead><tr><th>幣種</th><th>現價 (USDT)</th><th>24h 漲跌</th><th>24h 成交額</th></tr></thead>
                     <tbody id="live-price-body">
-                        <tr><td colspan="2" class="muted">載入中…</td></tr>
+                        <tr><td colspan="4" class="muted">載入中…</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -142,6 +153,7 @@
                 <article class="market-metric"><span class="metric-title">觀察幣種上漲</span><strong id="market-up-count">—</strong></article>
                 <article class="market-metric"><span class="metric-title">觀察幣種下跌</span><strong id="market-down-count">—</strong></article>
                 <article class="market-metric"><span class="metric-title">上漲比例</span><strong id="market-up-ratio">—</strong></article>
+                <article class="market-metric"><span class="metric-title">BTC 24h</span><strong id="market-btc-chg">—</strong><span class="metric-help" id="market-eth-chg">ETH —</span></article>
                 <article class="market-metric"><span class="metric-title">24 小時成交額</span><strong id="market-total-volume">—</strong><span class="metric-help">非資金流入</span></article>
             </div>
             <div class="market-tip" id="market-summary-tip"><strong>市場研判</strong><span>載入數據後，這裡會根據你選定的幣種產生白話解讀與觀察方向。</span></div>
@@ -255,6 +267,7 @@
                     <div class="result-item dca-scenario-item dca-scenario-worst"><span>最差情境｜每次買在週／月／日最高點</span><strong id="dca-worst-roi">—</strong><small>期末估值：<span id="dca-worst-value">—</span></small><small>平均買入價：<strong id="dca-worst-average-price">—</strong></small></div>
                     <div class="result-item result-item-wide"><span>總平均買入價</span><strong id="dca-average-price">—</strong></div>
                     <div class="result-item current-price-item"><span>即時現價</span><strong id="dca-current-price">—</strong><small>Binance Spot · 即時查詢</small></div>
+                    <div class="result-item"><span>年化報酬（估）</span><strong id="dca-annualized">—</strong><small id="dca-holding-days">持有 — 天</small></div>
                     <div class="result-item"><span>累積持有數量</span><strong id="dca-total-units">—</strong></div>
                     <div class="result-item result-item-wide recommendation-item">
                         <span>相對平均買入價建議</span>
@@ -317,6 +330,7 @@
             <button type="button" id="kline-btn" class="btn-primary">查詢漲跌幅</button>
 
             <p id="kline-meta" class="kline-meta muted">請選擇 K 棒時間並點擊查詢</p>
+            <div id="kline-summary" class="kline-summary" hidden></div>
             <div class="compare-table-wrap">
                 <table class="compare-table" id="kline-compare-table" hidden>
                     <thead>
@@ -337,7 +351,7 @@
         <footer class="app-footer">
             <span>行情來源：Binance Spot · 恐慌指數：Alternative.me</span>
             <span>僅供參考，非投資建議</span>
-            <span id="app-version">版本 2026-12-23 16:50</span>
+            <span id="app-version">版本 2026-12-23 16:53</span>
         </footer>
     </main>
 
