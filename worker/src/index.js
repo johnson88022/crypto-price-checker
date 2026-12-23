@@ -499,13 +499,27 @@ function endpointAllowed(endpoint) {
   }
 }
 
-async function makeVapidJwt(endpoint, env) {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
-    throw new Error("VAPID secrets are not configured");
-  }
 
-  const publicBytes = b64urlToBytes(env.VAPID_PUBLIC_KEY);
-  const privateBytes = b64urlToBytes(env.VAPID_PRIVATE_KEY);
+// VAPID 金鑰：優先用 secrets；未設定時自動產生並存 KV（私鑰不進 repo）
+let vapidCache=null;
+async function getVapidKeys(env){
+  if(env.VAPID_PUBLIC_KEY&&env.VAPID_PRIVATE_KEY)return{publicKey:env.VAPID_PUBLIC_KEY,privateKey:env.VAPID_PRIVATE_KEY};
+  if(vapidCache)return vapidCache;
+  if(!env.PUSH_KV)throw new Error("PUSH_KV binding is missing");
+  const saved=await env.PUSH_KV.get("vapid_keys_v1");
+  if(saved){vapidCache=JSON.parse(saved);return vapidCache;}
+  const pair=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+  const raw=new Uint8Array(await crypto.subtle.exportKey("raw",pair.publicKey));
+  const jwk=await crypto.subtle.exportKey("jwk",pair.privateKey);
+  vapidCache={publicKey:bytesToB64url(raw),privateKey:jwk.d};
+  await env.PUSH_KV.put("vapid_keys_v1",JSON.stringify(vapidCache));
+  return vapidCache;
+}
+
+async function makeVapidJwt(endpoint, env) {
+  const vapid = await getVapidKeys(env);
+  const publicBytes = b64urlToBytes(vapid.publicKey);
+  const privateBytes = b64urlToBytes(vapid.privateKey);
 
   if (publicBytes.length !== 65 || privateBytes.length !== 32) {
     throw new Error("Invalid VAPID key format");
@@ -629,11 +643,12 @@ async function sendWebPush(subscription, payload, env) {
 
   const body = await encryptPushPayload(subscription, payload);
   const jwt = await makeVapidJwt(subscription.endpoint, env);
+  const vapid = await getVapidKeys(env);
 
   const response = await fetch(subscription.endpoint, {
     method: "POST",
     headers: {
-      Authorization: `vapid t=${jwt}, k=${env.VAPID_PUBLIC_KEY}`,
+      Authorization: `vapid t=${jwt}, k=${vapid.publicKey}`,
       "Content-Type": "application/octet-stream",
       "Content-Encoding": "aes128gcm",
       "TTL": "60",
@@ -676,12 +691,7 @@ async function sendTelegram(text, env) {
 }
 
 async function sendBrowserPush(payload, env) {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
-    return {
-      skipped: true,
-      reason: "VAPID secrets not configured"
-    };
-  }
+  try { await getVapidKeys(env); } catch (e) { return { skipped: true, reason: e.message }; }
 
   const result = await env.DB
     .prepare("SELECT endpoint, p256dh, auth FROM push_subscriptions")
@@ -1159,9 +1169,7 @@ export default {
           telegramConfigured: !!(
             env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID
           ),
-          webPushConfigured: !!(
-            env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY
-          ),
+          webPushConfigured: await getVapidKeys(env).then(()=>true).catch(()=>false),
           endpoints: [
             "/api/health",
             "/api/prices",
@@ -1384,17 +1392,8 @@ export default {
       }
 
       if (path === "/api/push/vapid-public-key" && method === "GET") {
-        if (!env.VAPID_PUBLIC_KEY) {
-          return reply({
-            ok: false,
-            error: "VAPID_PUBLIC_KEY secret is not configured"
-          }, 503);
-        }
-
-        return reply({
-          ok: true,
-          publicKey: env.VAPID_PUBLIC_KEY
-        });
+        const vapid = await getVapidKeys(env);
+        return reply({ ok: true, publicKey: vapid.publicKey });
       }
 
       if (path === "/api/push/subscribe" && method === "POST") {

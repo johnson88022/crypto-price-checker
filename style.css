@@ -1627,3 +1627,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .live-prices tbody tr:hover{background:rgba(91,141,239,.08)}
 .pct-up{color:#3dd68c}.pct-down{color:#f07178}
 @media(max-width:650px){.overview-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.mtf-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.indicator-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.live-vol{display:none}.price-table th:nth-child(4){display:none}}
+
+.symbol-picker-wrap{position:relative;display:block}
+.symbol-picker-wrap input{width:100%}
+.symbol-dropdown{position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:60;max-height:300px;overflow:auto;background:#0d1b2a;border:1px solid rgba(150,180,205,.35);border-radius:12px;box-shadow:0 14px 34px rgba(0,0,0,.5);padding:6px}
+.symbol-dropdown-head{font-size:11px;color:var(--text-muted);padding:6px 8px}
+.symbol-option{display:flex;justify-content:space-between;align-items:center;width:100%;padding:10px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.symbol-option small{color:var(--text-muted);font-weight:400}
+.symbol-option:active,.symbol-option:hover{background:rgba(255,209,102,.14)}
+.spark-chart{position:relative;touch-action:none;cursor:crosshair}
+.spark-chart svg{display:block}
+.spark-tip{position:absolute;top:6px;transform:translateX(-50%);background:rgba(6,16,28,.92);border:1px solid rgba(255,209,102,.5);border-radius:8px;padding:5px 9px;font-size:12px;white-space:nowrap;pointer-events:none;z-index:5}

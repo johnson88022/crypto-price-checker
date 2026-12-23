@@ -21,7 +21,7 @@
             <div class="brand">
                 <img class="brand-icon-img" src="./icon.png" alt="" width="28" height="28">
                 <div>
-                    <h1>Crypto Price Checker</h1><div class="version-badge" title="push 最新版本時間">最新版本 2026-12-23 16:53</div>
+                    <h1>Crypto Price Checker</h1><div class="version-badge" title="push 最新版本時間">最新版本 2026-12-23 17:02</div>
                 </div>
             </div>
             <div class="header-actions">
@@ -87,12 +87,12 @@
         <section class="feature-panel analysis-panel" data-feature-panel="analysis" role="tabpanel" aria-label="加密貨幣多空分析">
             <section class="card analysis-hero">
                 <div class="analysis-controls">
-                    <label>交易對<input id="analysis-symbol" value="BTCUSDT" maxlength="20" autocomplete="off" placeholder="BTCUSDT"></label>
+                    <label>交易對（點選幣種）<span class="symbol-picker-wrap"><input id="analysis-symbol" value="BTCUSDT" maxlength="20" autocomplete="off" placeholder="點開選幣，或打字搜尋"></span></label>
                     <label>主要週期<select id="analysis-interval"><option value="15m">15m</option><option value="1h" selected>1H</option><option value="4h">4H</option><option value="1d">1D</option></select></label>
                     <button type="button" id="analysis-run" class="btn-primary">開始分析</button>
                 </div>
                 <div class="analysis-summary-head"><div><span class="eyebrow">最終分析結果</span><h2 id="analysis-symbol-title">BTC/USDT</h2><p id="analysis-updated" class="muted">自動分析 BTC/USDT 中…</p></div><div id="analysis-status-pill" class="analysis-status neutral">等待分析</div></div>
-                <div class="quick-symbols" aria-label="快速選幣">${''}</div>
+                <div class="quick-symbols" id="quick-symbols" aria-label="快速選幣"></div>
                 <div id="analysis-spark" class="analysis-spark" aria-label="近 60 根收盤走勢"></div>
                 <div class="score-wrap"><div class="score-head"><span>多空評分（0 空 — 100 多）</span><strong id="analysis-score-num">—</strong></div><div class="score-bar"><i id="analysis-score-fill"></i></div><div class="score-scale"><span>偏空</span><span>中性 50</span><span>偏多</span></div></div>
                 <div class="analysis-summary-grid"><div><small>目前價格</small><strong id="analysis-price">分析中…</strong></div><div><small>主要趨勢</small><strong id="analysis-trend">分析中…</strong></div><div><small>訊號確認</small><strong id="analysis-confirm">分析中…</strong></div><div><small>條件符合度</small><strong id="analysis-score">—</strong></div></div>
@@ -324,7 +324,7 @@
 
             <div class="form-row">
                 <label for="kline-symbol">自訂幣種（選填，可多個）</label>
-                <input type="text" id="kline-symbol" placeholder="如 PEPE, WIF, ARB（逗號或空格分隔）" autocomplete="off">
+                <span class="symbol-picker-wrap"><input type="text" id="kline-symbol" placeholder="點開選幣，可多選（逗號分隔）" autocomplete="off"></span>
             </div>
 
             <button type="button" id="kline-btn" class="btn-primary">查詢漲跌幅</button>
@@ -351,7 +351,7 @@
         <footer class="app-footer">
             <span>行情來源：Binance Spot · 恐慌指數：Alternative.me</span>
             <span>僅供參考，非投資建議</span>
-            <span id="app-version">版本 2026-12-23 16:53</span>
+            <span id="app-version">版本 2026-12-23 17:02</span>
         </footer>
     </main>
 

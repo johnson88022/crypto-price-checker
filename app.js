@@ -1500,7 +1500,7 @@ async function tryLoadServerAlerts(force=false) {
         alertsServerMode=true;
         renderAlertHistory(data.alerts,`後端常駐監控 · 高成交量合格現貨交易對 · ${data.lastScanCount||0} 種已掃描 · ${data.lastScanAt?'最近掃描 '+new Date(data.lastScanAt).toLocaleString('zh-TW',{hour12:false}):'首次掃描中'}${data.scanning?' · 掃描中':''}${data.lastScanErrors?` · ${data.lastScanErrors} 項資料錯誤`:''}${data.lastScanError?` · ${data.lastScanError}`:''}`);
         const pushNote=document.getElementById('push-status-note');
-        if(pushNote)fetch('/api/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{pushNote.textContent=h.webPushConfigured?'背景推播已設定：按「啟用背景手機推播」綁定此裝置。':'後端監控運作中，但 Web Push 尚未設定（VAPID 未配置），關閉 App 不會推播；開著頁面仍會顯示警示。';}).catch(()=>{pushNote.textContent='推播狀態無法確認。';});
+        if(pushNote)fetch('/api/health',{cache:'no-store'}).then(r=>r.json()).then(h=>{pushNote.textContent=h.webPushConfigured?'背景推播已就緒：按「啟用背景手機推播」、允許通知，就能在沒打開 App 時收到告警（iPhone 需先加入主畫面再開啟）。':'後端監控運作中，推播設定中，稍後重新整理再試。';}).catch(()=>{pushNote.textContent='推播狀態無法確認。';});
         alertsLastLoaded=Date.now();return true;
     } catch { return false; }
 }
@@ -1530,12 +1530,12 @@ document.getElementById('alerts-notify-btn')?.addEventListener('click',async()=>
     if(permission!=='granted'){localStorage.setItem('cpc_alert_notifications','off');status.textContent='通知權限未開啟，請到瀏覽器網站設定允許通知。';return;}
     localStorage.setItem('cpc_alert_notifications','on');
     try {
-        const keyRes=await fetch('/api/push/public-key',{cache:'no-store'});if(!keyRes.ok)throw new Error('後端尚未部署');const {publicKey}=await keyRes.json();
+        const keyRes=await fetch('/api/push/vapid-public-key',{cache:'no-store'});if(!keyRes.ok)throw new Error('後端尚未部署');const {publicKey}=await keyRes.json();
         const reg=await navigator.serviceWorker.ready;let subscription=await reg.pushManager.getSubscription();
         if(!subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:(()=>{const raw=publicKey.replace(/-/g,'+').replace(/_/g,'/');const padded=raw+'='.repeat((4-raw.length%4)%4);return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));})()});
         const saveRes=await fetch('/api/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(subscription)});if(!saveRes.ok)throw new Error('推播訂閱未能保存');
-        status.textContent='手機推播已綁定後端。伺服器每分鐘更新一次市場摘要，並只在新 K 線收盤時檢查該週期訊號；即使關閉 App，也可由常駐後端推播（需 HTTPS 與後端持續運作）。';
-    }catch(e){status.textContent=`本頁通知已開啟，但未連上後端推播（${e.message}）。要關閉 App 仍通知，請依 DEPLOY.md 部署 HTTPS 後端。`;
+        status.textContent='✅ 背景推播已綁定：沒打開 App 也會收到異常告警。';
+    }catch(e){status.textContent=`本頁通知已開啟，但背景推播綁定失敗（${e.message}）。請確認用主畫面圖示開啟（iPhone）後再按一次。`;
         if(!alertsServerMode)loadMarketAlerts(true);
     }
     loadMarketAlerts(true);
@@ -1648,9 +1648,19 @@ async function runTechnicalAnalysis(){
     status.textContent=conclusion;status.className='analysis-status '+(isLong?'long':isShort?'short':'neutral');
     // sparkline
     const spark=document.getElementById('analysis-spark');
-    if(spark){const pts=closes.slice(-60),min=Math.min(...pts),max=Math.max(...pts),range=(max-min)||1;
+    if(spark){const bars=candles.slice(-60),pts=bars.map(c=>c.close),min=Math.min(...pts),max=Math.max(...pts),range=(max-min)||1;
       const coords=pts.map((v,i)=>`${(i/(pts.length-1)*100).toFixed(1)},${(34-(v-min)/range*30).toFixed(1)}`).join(' ');
-      spark.innerHTML=`<svg viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><polyline points="${coords}" fill="none" stroke="${pts.at(-1)>=pts[0]?'#3dd68c':'#f07178'}" stroke-width="1.6"/></svg><span>近 60 根 ${interval} 收盤 · 低 ${analysisFmtPrice(min)} · 高 ${analysisFmtPrice(max)}</span>`;}
+      spark.innerHTML=`<div class="spark-chart"><svg viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><polyline points="${coords}" fill="none" stroke="${pts.at(-1)>=pts[0]?'#3dd68c':'#f07178'}" stroke-width="1.6"/><line class="spark-cross" x1="0" y1="0" x2="0" y2="36" stroke="rgba(255,255,255,.55)" stroke-width="0.4" hidden/><circle class="spark-dot" r="1.6" fill="#ffd166" hidden/></svg><div class="spark-tip" hidden></div></div><span>近 60 根 ${interval} 收盤 · 低 ${analysisFmtPrice(min)} · 高 ${analysisFmtPrice(max)} · 滑動看時間與價位</span>`;
+      const chart=spark.querySelector('.spark-chart'),tip=spark.querySelector('.spark-tip'),cross=spark.querySelector('.spark-cross'),dot=spark.querySelector('.spark-dot');
+      const showAt=e=>{const r=chart.getBoundingClientRect();const ratio=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));const i=Math.round(ratio*(bars.length-1));const b=bars[i];const x=i/(bars.length-1)*100,y=34-(b.close-min)/range*30;
+        cross.setAttribute('x1',x);cross.setAttribute('x2',x);cross.removeAttribute('hidden');dot.setAttribute('cx',x);dot.setAttribute('cy',y);dot.removeAttribute('hidden');
+        const chg=i>0?(b.close/bars[i-1].close-1)*100:0;const time=new Date(b.closeTime).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Taipei'});
+        tip.innerHTML=`<b>${time}</b> 價 ${analysisFmtPrice(b.close)} <span class="${chg>=0?'market-up':'market-down'}">${chg>=0?'+':''}${chg.toFixed(2)}%</span>`;
+        tip.hidden=false;tip.style.left=Math.min(78,Math.max(2,ratio*100))+'%';};
+      chart.addEventListener('pointerdown',e=>{chart.setPointerCapture(e.pointerId);showAt(e);});
+      chart.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||e.buttons)showAt(e);});
+      chart.addEventListener('pointerleave',()=>{tip.hidden=true;cross.setAttribute('hidden','');dot.setAttribute('hidden','');});
+    }
     // indicator cards
     const tone=v=>v>0?'up':v<0?'down':'mid';
     document.getElementById('analysis-indicators').innerHTML=[
@@ -1701,6 +1711,31 @@ document.getElementById('analysis-run')?.addEventListener('click',runTechnicalAn
 document.getElementById('analysis-symbol')?.addEventListener('keydown',e=>{if(e.key==='Enter')runTechnicalAnalysis();});
 document.getElementById('analysis-interval')?.addEventListener('change',runTechnicalAnalysis);
 document.querySelector('[data-feature-tab="analysis"]')?.addEventListener('click',()=>{if(!analysisState.ran)runTechnicalAnalysis();});
+
+// ===== 幣種下拉選單：點開選，不用手打（熱門幣＋搜尋全 Binance USDT 現貨）=====
+const POPULAR_SYMBOLS=['BTC','ETH','SOL','BNB','XRP','DOGE','ADA','TRX','AVAX','LINK','SUI','PEPE','WIF','ARB','OP','NEAR','APT','INJ','TIA','SEI','LTC','BCH','DOT','UNI','AAVE','FIL','ATOM','ETC','XLM','HBAR','SHIB','TON','ONDO','RENDER','FET','TAO','JUP','PYTH','ENA','WLD'];
+let allUsdtSymbols=null;
+async function loadAllSymbols(){if(allUsdtSymbols)return allUsdtSymbols;try{const r=await fetch('https://api.binance.com/api/v3/exchangeInfo');const d=await r.json();allUsdtSymbols=d.symbols.filter(s=>s.quoteAsset==='USDT'&&s.status==='TRADING'&&s.isSpotTradingAllowed).map(s=>s.baseAsset).sort();}catch{allUsdtSymbols=POPULAR_SYMBOLS;}return allUsdtSymbols;}
+function attachSymbolPicker(inputId,{multi=false,onPick=null}={}){
+  const input=document.getElementById(inputId);if(!input||input.dataset.picker)return;input.dataset.picker='1';
+  const wrap=input.parentElement;wrap.classList.add('symbol-picker-wrap');
+  const list=document.createElement('div');list.className='symbol-dropdown';list.hidden=true;wrap.appendChild(list);
+  const query=()=>{const v=input.value.trim().toUpperCase();return multi?(v.split(/[,\s]+/).at(-1)||''):v.replace(/USDT$/,'');};
+  const render=async()=>{const all=await loadAllSymbols();const q=query();
+    const pool=q?all.filter(s=>s.includes(q)).slice(0,30):POPULAR_SYMBOLS;
+    list.innerHTML=(q?'':'<div class="symbol-dropdown-head">熱門幣種（打字可搜尋全部）</div>')+(pool.length?pool.map(s=>`<button type="button" class="symbol-option" data-sym="${s}">${s}<small>${s}/USDT</small></button>`).join(''):'<div class="symbol-dropdown-head">找不到這個幣種</div>');
+    list.hidden=false;
+    list.querySelectorAll('.symbol-option').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();const sym=b.dataset.sym;
+      if(multi){const parts=input.value.split(/[,\s]+/).filter(Boolean);if(parts.length&&!POPULAR_SYMBOLS.includes(parts.at(-1).toUpperCase()))parts.pop();if(!parts.map(p=>p.toUpperCase()).includes(sym))parts.push(sym);input.value=parts.join(', ')+', ';}
+      else input.value=sym+'USDT';
+      list.hidden=true;input.focus();if(onPick)onPick(sym);}));
+  };
+  input.addEventListener('focus',render);input.addEventListener('click',render);input.addEventListener('input',render);
+  document.addEventListener('pointerdown',e=>{if(!wrap.contains(e.target))list.hidden=true;});
+}
+attachSymbolPicker('analysis-symbol',{onPick:()=>runTechnicalAnalysis()});
+attachSymbolPicker('kline-symbol',{multi:true});
+
 (function initQuickSymbols(){
   const wrap=document.getElementById('quick-symbols');if(!wrap)return;
   ['BTC','ETH','SOL','BNB','XRP','DOGE','PEPE','SUI'].forEach(sym=>{
